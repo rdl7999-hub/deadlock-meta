@@ -79,6 +79,7 @@ a.guia{font-size:13px;font-weight:400;color:var(--acc);margin-left:8px;white-spa
 .cols3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .need{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin:6px 0}
 .need .row{margin-top:6px}
+.need .big{font:700 26px/1.1 var(--f-label);margin:2px 0}
 .mi{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--fg) 8%,transparent);border-radius:7px;padding:3px 8px 3px 3px;font-size:13px;border-left:3px solid var(--line)}
 .mi img{width:26px;height:26px}
 .mi.weapon{border-left-color:var(--weapon)}.mi.vitality{border-left-color:var(--vitality)}.mi.spirit{border-left-color:var(--spirit)}
@@ -153,7 +154,7 @@ table.nt th:first-child,table.nt td:first-child{text-align:left}table.nt th{colo
 </main>
 <footer class="site-foot wrap">
   <p>Datos de <a href="https://deadlock-api.com" target="_blank" rel="noopener">deadlock-api.com</a>, consultados en directo cada vez que abres o cambias algo (la API los cachea 1 hora).
-  Las ventajas se miden contra la media del propio objeto y del propio emparejamiento, no en bruto. Objetos caros comprados tarde salen inflados en «Build del meta»: mira la frecuencia, no solo el %.</p>
+  Las compras se ordenan por lo que suman a la victoria frente a otras compras hechas en la misma situación (WPA: mismo minuto, misma ventaja de almas y de torres), no por el % en bruto, que infla lo que compra quien ya va ganando. Los counters se miden contra la media del propio objeto y del propio emparejamiento.</p>
   <p class="legal">Web de fans, sin relación con Valve. Deadlock y sus imágenes son marcas de Valve Corporation. Datos públicos de <a href="https://deadlock-api.com" target="_blank" rel="noopener">deadlock-api.com</a>.</p>
 </footer>
 
@@ -193,6 +194,22 @@ function filt(){
   if(+S.badge>0) q+='&min_average_badge='+S.badge;
   return q;
 }
+// ---------- WPA: lo que el juego premia ----------
+// Puntos de victoria que suma cada objeto frente a otras compras hechas en la MISMA situación (minuto, ventaja de almas,
+// de objetos y de objetivos, muertos): no se infla porque lo compre quien ya va ganando, que es lo que le pasa al % en bruto.
+// bucket=hero SIN hero_ids a propósito: con hero_ids la API devuelve el valor crudo con un intervalo falsamente estrecho
+// (29 compras salían «claramente mejor» con +15). Sin él encoge cada héroe hacia el valor del objeto, y la URL es la
+// misma para todos los héroes: la caché de 1 h de la API la sirve al momento. Compras en tramos de 5 min.
+const WPH={todo:'',carril:'&max_bought_at_s=600',media:'&min_bought_at_s=600&max_bought_at_s=1500',final:'&min_bought_at_s=1500'};
+const WC=new Map();
+function wpa(ph){
+  const k=filt()+WPH[ph];
+  if(!WC.has(k)){const p=get(`/v1/analytics/item-wpa-stats?bucket=hero&${k}`).then(rows=>{const by={};rows.forEach(r=>{(by[r.bucket]||(by[r.bucket]={}))[r.item_id]=r});return by});
+    WC.set(k,p);p.catch(()=>WC.delete(k))}
+  return WC.get(k);
+}
+const pp=x=>(x>=0?'+':'−')+Math.abs(x).toFixed(1).replace('.',',');
+const GR={clearly_better:'seguro',better:'probable',unclear:'dudoso',worse:'probable',clearly_worse:'seguro'};
 function wilson(w,n){if(!n)return 0;const z=1.96,p=w/n;return (p+z*z/(2*n)-z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n)}
 
 async function init(){
@@ -223,9 +240,12 @@ async function init(){
 
 function buildSince(){
   const now=Date.now()/1000, day=86400, opts=[];
-  const isGame=t=>/update|^\s*\d{2}-\d{2}-\d{4}\s*$/i.test(t)&&!/minor/i.test(t);
   const isAny=t=>/update|^\s*\d{2}-\d{2}-\d{4}\s*$/i.test(t);
-  const major=PATCHES.find(p=>isGame(p.title)), any=PATCHES.find(p=>isAny(p.title));
+  // Valve titula «Minor» hasta parches enormes (Acción de Gracias, 26-11-2026: 27.000 caracteres y toda la economía).
+  // Cuenta como parche de juego cualquiera con notas largas.
+  const big=p=>(p.content||'').length>=6000;
+  const isGame=p=>isAny(p.title)&&(!/minor/i.test(p.title)||big(p));
+  const major=PATCHES.find(isGame), any=PATCHES.find(p=>isAny(p.title));
   const ts=p=>Math.floor(Date.parse(p.pub_date)/1000);
   const fd=t=>new Date(t*1000).toLocaleDateString('es-ES',{day:'numeric',month:'short'});
   if(major) opts.push([ts(major),`el último parche de juego (${fd(ts(major))})`]);
@@ -234,11 +254,13 @@ function buildSince(){
   // Por defecto: el parche más reciente (también los menores), salvo que tenga menos de 3 días.
   const recent=any?ts(any):0;
   if(recent&&recent<=now-3*day&&opts.length&&opts[0][0]!==recent) opts.unshift(opts.splice(opts.findIndex(o=>o[0]===recent),1)[0]);
-  if(!recent||recent>now-3*day) opts.unshift(opts.splice(opts.findIndex(o=>o[1]==='hace 7 días'),1)[0]);
+  // Si el último menor es demasiado reciente, el parche de juego (si tiene 3+ días y menos de 3 semanas); si no, 7 días.
+  const okMajor=major&&ts(major)<=now-3*day&&ts(major)>=now-21*day;
+  if((!recent||recent>now-3*day)&&!okMajor) opts.unshift(opts.splice(opts.findIndex(o=>o[1]==='hace 7 días'),1)[0]);
   $('#since').innerHTML=opts.map(([v,t])=>`<option value="${v}">${esc(t)}</option>`).join('');
   S.since=opts[0][0];
   const p=major||any;
-  $('#patch').innerHTML=p?`Último parche de juego: <a href="${esc(p.link)}" target="_blank" rel="noopener">${esc(clean(p.title))}</a> · ${fd(ts(p))}. Todo lo de abajo se calcula solo con partidas posteriores.`:'No pude leer la lista de parches: uso los últimos 7 días.';
+  $('#patch').innerHTML=p?`Último parche de juego: <a href="${esc(p.link)}" target="_blank" rel="noopener">${esc(clean(p.title))}</a> · ${fd(ts(p))}${/minor/i.test(p.title)?' <span class="mute">(Valve lo titula «Minor», pero es grande)</span>':''}. Todo lo de abajo se calcula solo con partidas posteriores.`:'No pude leer la lista de parches: uso los últimos 7 días.';
   if(any&&major&&ts(any)>ts(major)) $('#patch').innerHTML+=` <span class="mute">Después hubo un parche menor (${fd(ts(any))}).</span>`;
   $('#patch').innerHTML+=` Lo que dejó de funcionar sale en «Qué ha cambiado».`;
 }
@@ -330,13 +352,14 @@ function run(){
     if(!S.hero){out.innerHTML='';return}
     if(S.tab==='counter'&&!S.foes.size){out.innerHTML='<div class="panel"><div class="sub">Marca a los rivales en la rejilla de arriba (hasta 6).</div></div>';return}
   }
-  out.innerHTML=`<div class="panel"><div class="load">${co?`Consultando partidas de ${S.allies.size} héroes por fases (puede tardar hasta medio minuto)…`:S.tab==='farm'?'Consultando curvas de almas y el mapa de muertes (unos 10-15 s)…':'Consultando partidas desde el parche…'}</div></div>`;
+  out.innerHTML=`<div class="panel"><div class="load">${co?`Consultando partidas de ${S.allies.size} héroes por fases (puede tardar hasta medio minuto)…`:S.tab==='farm'?'Consultando curvas de almas, el mapa de muertes y las torres (unos 10-15 s)…':'Consultando partidas desde el parche…'}</div></div>`;
   (S.tab==='build'?buildTab():S.tab==='farm'?farmTab():co?coachTab():counterTab()).then(html=>{if(id===runId){out.innerHTML=html;wire()}})
     .catch(e=>{if(id===runId) out.innerHTML=`<div class="warn err">Falló la consulta: ${esc(e.message)}. Prueba otra ventana de fechas o recarga.</div>`});
 }
 function wire(){
   document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>{navigator.clipboard?.writeText(b.dataset.copy);b.textContent='Copiado';setTimeout(()=>b.textContent='Copiar ID',1200)});
   document.querySelectorAll('[data-share]').forEach(b=>b.onclick=()=>{const u=shareURL();history.replaceState(null,'',u);navigator.clipboard?.writeText(u);b.textContent='Enlace copiado';setTimeout(()=>b.textContent='Copiar enlace del plan',1500)});
+  document.querySelectorAll('[data-go]').forEach(b=>b.onclick=e=>{e.preventDefault();S.tab=b.dataset.go;store.set('tab',S.tab);draw();scrollTo(0,0)});
   wireTips();wireFarm();
 }
 
@@ -348,14 +371,15 @@ async function buildTab(){
   const H=S.hero, f=filt();
   const D=86400, now=Math.floor(Date.now()/3600000)*3600, rk=+S.badge>0?'&min_average_badge='+S.badge:'';
   const wNow=`min_unix_timestamp=${now-7*D}${rk}`, wOld=`min_unix_timestamp=${now-28*D}&max_unix_timestamp=${now-7*D}${rk}`;
-  const [hs,its,bs,trend,abil,KP]=await Promise.all([
+  const [hs,its,bs,trend,abil,KP,WP]=await Promise.all([
     get(`/v1/analytics/hero-stats?${f}`),
     get(`/v1/analytics/item-stats?hero_id=${H}&${f}`),
     get(`/v1/analytics/hero-build-stats?hero_ids=${H}&${f}&min_matches=30`).catch(()=>[]),
     Promise.all([get(`/v1/analytics/hero-stats?${wNow}`),get(`/v1/analytics/hero-stats?${wOld}`),
       get(`/v1/analytics/item-stats?hero_id=${H}&${wNow}`),get(`/v1/analytics/item-stats?hero_id=${H}&${wOld}`)]).catch(()=>null),
     Promise.all([get(`/v1/analytics/ability-order-tree?hero_id=${H}&${f}&min_matches=40`),get(`/v1/analytics/ability-max-first-stats?hero_id=${H}&${f}`),get(`/v1/assets/items/by-hero-id/${H}?language=spanish`)]).catch(()=>null),
-    heroKit(H)
+    heroKit(H),
+    Promise.all(['todo','carril','media','final'].map(k=>wpa(k).catch(()=>null)))
   ]);
   const TR=trendOf(H,trend);
   const me=hs.find(x=>x.hero_id===H);
@@ -364,6 +388,7 @@ async function buildTab(){
   let html=`<div class="panel"><h2>${esc(HMAP[H].name)} · ${pct(hwr)} de victorias en ${N.toLocaleString('es-ES')} partidas<a class="guia" href="duo.html#heroe-id-${H}">Ficha completa en la guía →</a></h2>`;
   if(N<1500) html+=`<div class="warn">Pocas partidas todavía: los porcentajes se mueven mucho. Amplía fechas o baja el rango si algo no te cuadra.</div>`;
 
+  html+=`<h3>Lo que el juego premia ahora</h3>`+rewardSection(H,WP,its,N);
   html+=`<h3>Qué tocó el parche a ${esc(HMAP[H].name)}</h3>`+await patchSection(H,its,N).catch(()=>'<div class="sub">No pude comparar las versiones del juego ahora mismo.</div>');
   // Qué ha cambiado: últimos 7 días frente a las 3 semanas anteriores
   html+=`<h3>Qué ha cambiado: últimos 7 días frente a las 3 semanas anteriores</h3>`;
@@ -403,24 +428,47 @@ async function buildTab(){
   html+=`<h3>Potenciar su kit: lo que hace más fuertes sus habilidades</h3>`+kitSection(KP,its,N,hwr);
 
   // Objetos por coste
+  const Wt=WP[0]&&WP[0][H];
   const rows=its.map(r=>{const it=IMAP[r.item_id];if(!it||!r.matches)return null;
-    const wr=r.wins/r.matches, pick=r.matches/N, d=(wr-hwr)*r.matches/(r.matches+300);
-    return {it,wr,pick,d,min:Math.round((r.avg_buy_time_s||0)/60)}}).filter(x=>x&&x.pick>=0.03);
-  html+=`<h3>Qué compran y cómo rinde, por coste</h3><div class="sub" style="margin-bottom:8px">Ordenado por ventaja sobre la media del héroe. «Núcleo» = lo compra más de un tercio de los jugadores.</div>`;
+    const wr=r.wins/r.matches, pick=r.matches/N, d=(wr-hwr)*r.matches/(r.matches+300), w=Wt&&Wt[r.item_id];
+    return {it,wr,pick,d,min:Math.round((r.avg_buy_time_s||0)/60),w:w?w.wpa:null}}).filter(x=>x&&x.pick>=0.03);
+  // Sin dato WPA (menos de 20 compras), el bruto a medio peso: viene inflado.
+  const key=r=>r.w!=null?r.w:r.d*50;
+  const big=r=>r.w!=null?{big:pp(r.w),cls:r.w>=0?'pos':'neg'}:{big:sgn(r.wr-hwr),cls:r.wr>=hwr?'pos':'neg'};
+  const raw=r=>r.w!=null?` · en bruto ${sgn(r.wr-hwr)}`:'';
+  html+=`<h3>Qué compran y cómo rinde, por coste</h3><div class="sub" style="margin-bottom:8px">Ordenado por lo que suma a la victoria (la cifra grande, igual que en «Lo que el juego premia ahora»). «En bruto» = victorias con el objeto menos la media del héroe, sin corregir: los caros salen inflados porque los compra quien ya va ganando. «Núcleo» = lo compra más de un tercio de los jugadores.</div>`;
   [1,2,3,4,5].forEach(t=>{
-    const L=rows.filter(r=>r.it.tier===t).sort((a,b)=>b.d-a.d).slice(0,6);
+    const L=rows.filter(r=>r.it.tier===t).sort((a,b)=>key(b)-key(a)).slice(0,6);
     if(!L.length) return;
     html+=`<div class="sub" style="margin:10px 0 6px"><b>${L[0].it.cost?L[0].it.cost.toLocaleString('es-ES')+' almas':'Nivel '+t}</b></div><div class="items">`+
       L.map(r=>{const t=TR&&!TR.thin&&TR.by[r.it.id];
         const arrow=t&&Math.abs(t.ch)>=0.015?` · <span class="${t.ch>0?'pos':'neg'}">${t.ch>0?'▲ subiendo':'▼ cayendo'} ${sgn(t.ch)} esta semana</span>`:'';
-        return itemCard(r.it,{big:sgn(r.wr-hwr),cls:r.wr>=hwr?'pos':'neg',sub:`<div class="m">${pct(r.pick)} lo compran · min ${r.min}${arrow}</div>`},(r.pick>=0.34?'<span class="tag">NÚCLEO</span>':'')+(()=>{const kf=kitFit(r.it,KP);return kf.fit>=0.5?kitTags(kf.ks):''})())}).join('')+`</div>`;
+        return itemCard(r.it,{...big(r),sub:`<div class="m">${pct(r.pick)} lo compran · min ${r.min}${raw(r)}${arrow}</div>`},(r.pick>=0.34?'<span class="tag">NÚCLEO</span>':'')+(()=>{const kf=kitFit(r.it,KP);return kf.fit>=0.5?kitTags(kf.ks):''})())}).join('')+`</div>`;
   });
   // Aguantar: con qué se cura
-  const susR=rows.filter(r=>r.it.sus).sort((a,b)=>b.d-a.d).slice(0,6);
+  const susR=rows.filter(r=>r.it.sus).sort((a,b)=>key(b)-key(a)).slice(0,6);
   html+=`<h3>Aguantar: con qué se cura este héroe</h3><div class="sub" style="margin-bottom:8px">Robo de vida, curaciones y regeneración que compra quien juega ${esc(HMAP[H].name)}, ordenados por lo que le suman. Si el rival compra anticuración rinden menos: entonces mezcla con vida y resistencias.</div>`+
-    (susR.length?'<div class="items">'+susR.map(r=>itemCard(r.it,{big:sgn(r.wr-hwr),cls:r.wr>=hwr?'pos':'neg',sub:`<div class="m">${SUSN[r.it.sus]} · ${pct(r.pick)} lo compran · min ${r.min}</div>`})).join('')+'</div>':'<div class="sub">Casi nadie compra curación con este héroe con estos filtros.</div>');
+    (susR.length?'<div class="items">'+susR.map(r=>itemCard(r.it,{...big(r),sub:`<div class="m">${SUSN[r.it.sus]} · ${pct(r.pick)} lo compran · min ${r.min}${raw(r)}</div>`})).join('')+'</div>':'<div class="sub">Casi nadie compra curación con este héroe con estos filtros.</div>');
   html+=`<h3>Qué vender para hacer hueco</h3>`+sellSection(its,N,HMAP[H].name);
   return html+'</div>';
+}
+
+// Lo que el juego premia ahora, por fase: lo que más suma a la victoria comprado en esa fase y lo que resta seguro.
+function rewardSection(H,WP,its,N){
+  if(!WP||!WP.slice(1).some(Boolean)) return '<div class="sub">No pude leer lo que suma cada objeto ahora mismo. Recarga en un rato.</div>';
+    const card=x=>itemCard(x.it,{big:pp(x.r.wpa),cls:x.r.wpa>=0?'pos':'neg',sub:`<div class="m">${(x.it.cost||0).toLocaleString('es-ES')} almas · ${x.r.purchases.toLocaleString('es-ES')} compras en esta fase · ${GR[x.r.grade]}</div>`});
+  const cols=PH.map((ph,i)=>{const W=WP[i+1]&&WP[i+1][H];
+    const head=`<h3>${ph.name} <span class="mute">· ${ph.sub}</span></h3>`+(ph.k==='carril'?'<div class="sub" style="margin-bottom:6px">Para ganar la línea y tirar el primer guardián.</div>':'');
+    if(!W) return `<div>${head}<div class="sub">Sin datos de esta fase ahora mismo.</div></div>`;
+    const L=Object.values(W).map(r=>({r,it:IMAP[r.item_id]})).filter(x=>x.it&&x.r.purchases>=30);
+    // Primero lo confirmado; si quedan huecos, lo que suma 1+ punto aunque el margen aún lo deje en «dudoso».
+    const sure=L.filter(x=>x.r.wpa>0&&/better/.test(x.r.grade)).sort((a,b)=>b.r.wpa-a.r.wpa);
+    const buy=sure.concat(L.filter(x=>x.r.grade==='unclear'&&x.r.wpa>=1).sort((a,b)=>b.r.wpa-a.r.wpa)).slice(0,5);
+    const bad=L.filter(x=>x.r.grade==='clearly_worse').sort((a,b)=>a.r.wpa-b.r.wpa).slice(0,2);
+    return `<div>${head}`+(buy.length?'<div class="items" style="grid-template-columns:1fr">'+buy.map(card).join('')+'</div>':'<div class="sub">Nada destaca con claridad todavía.</div>')+
+      (bad.length?`<div class="sub neg" style="margin:10px 0 6px"><b>En esta fase, no</b></div><div class="items" style="grid-template-columns:1fr">${bad.map(card).join('')}</div>`:'')+'</div>'});
+  return `<div class="sub" style="margin-bottom:8px">Puntos de victoria que suma cada objeto frente a otras compras hechas <b>en la misma situación</b>: mismo minuto, misma ventaja de almas y de torres. Al revés que el % en bruto, no premia lo que compra quien ya va ganando, y las partidas más recientes pesan más. «Seguro» = todo el margen de error cae de ese lado.</div><div class="cols3">${cols.join('')}</div>`+
+    `<div class="sub" style="margin-top:8px">¿Compensa jugar agresivo para tirar el primer guardián? Lo mido con partidas de ahora en <a href="#t=farm" data-go="farm">Farmeo y mapa</a>.</div>`;
 }
 
 function trendOf(H,t){
@@ -563,14 +611,15 @@ function score(terms,ref,minRef,cov){
 async function plan(H,laneFoes){
   const f=filt(), q=s=>get(`/v1/analytics/item-stats?hero_id=${H}&${f}&min_matches=10&${s}`);
   const foes=[...S.foes], fedIds=foes.filter(e=>S.tags[e]?.fed), L=laneFoes.slice(0,2), E='max_bought_at_s=600';
-  const [lb,lanes,duo,lt,mid,late,feds]=await Promise.all([
+  const [lb,lanes,duo,lt,mid,late,feds,wp]=await Promise.all([
     L.length?q(E):null,
     Promise.all(L.map(e=>q(`${E}&enemy_hero_ids=${e}&same_lane_filter=true`))),
     L.length===2?q(`${E}&enemy_hero_ids=${L.join(',')}&enemy_hero_ids_all_match=true&same_lane_filter=true`).catch(()=>null):null,
     L.length?null:q(`${E}&bucket=enemy_hero`),
     q('min_bought_at_s=600&max_bought_at_s=1500&bucket=enemy_hero'),
     q('min_bought_at_s=1500&bucket=enemy_hero'),
-    Promise.all(fedIds.map(e=>Promise.all([q(`min_bought_at_s=600&enemy_hero_ids=${e}&min_enemy_networth=35000&max_duration_s=2100`),q(`min_bought_at_s=600&enemy_hero_ids=${e}`)]).catch(()=>null)))
+    Promise.all(fedIds.map(e=>Promise.all([q(`min_bought_at_s=600&enemy_hero_ids=${e}&min_enemy_networth=35000&max_duration_s=2100`),q(`min_bought_at_s=600&enemy_hero_ids=${e}`)]).catch(()=>null))),
+    Promise.all(PH.map(ph=>wpa(ph.k).catch(()=>null)))
   ]);
   const P={};
   if(L.length){
@@ -583,26 +632,32 @@ async function plan(H,laneFoes){
     fedIds.forEach((e,i)=>{const x=feds[i];if(!x)return;const c=agg(x[0]);if(c.M)terms.push({e,kind:'fed',w:1,c,ref:agg(x[1])})});
     return score(terms,agg(rows),100,0.5)};
   P.media={res:team(mid)}; P.final={res:team(late)};
+  PH.forEach((ph,i)=>P[ph.k].wp=wp[i]&&wp[i][H]||null);
   return P;
 }
 function needs(){const N={};[...S.foes].forEach(e=>(S.tags[e]?.th||[]).forEach(k=>(N[k]||(N[k]=[])).push(e)));return N}
-function phaseLists(res,N,KP){
-  const arr=Object.values(res).map(r=>{const m=(r.it.cats||[]).filter(k=>N[k]), kf=kitFit(r.it,KP);return {...r,m,kf,pri:r.score+0.006*m.length+0.004*kf.fit}});
-  return {buy:arr.filter(r=>r.score>0.002||((r.m.length||r.kf.fit>=0.5)&&r.score>-0.002)).sort((a,b)=>b.pri-a.pri).slice(0,6),
-    avoid:arr.filter(r=>r.score<-0.004&&!r.m.length).sort((a,b)=>a.score-b.score).slice(0,3)};
+// Lo que el juego premia en esa fase (WPA, en puntos) suma a medio peso y con tope de ±3; lo que resta seguro no se
+// recomienda salvo que responda a algo marcado. Lo que premia mucho entra aunque no sea counter, si no empeora contra ellos.
+function phaseLists(res,N,KP,Wp){
+  const arr=Object.values(res).map(r=>{const m=(r.it.cats||[]).filter(k=>N[k]), kf=kitFit(r.it,KP), w=Wp&&Wp[r.it.id], wp=w?w.wpa:null;
+    const wb=wp==null?0:Math.max(-0.03,Math.min(0.03,wp/200));
+    return {...r,m,kf,wp,wg:w?w.grade:null,wb,pri:r.score+0.006*m.length+0.004*kf.fit+wb}});
+  const ok=r=>r.score>0.002||((r.m.length||r.kf.fit>=0.5)&&r.score>-0.002)||(r.score>-0.002&&r.wp>=1.5&&/better/.test(r.wg));
+  return {buy:arr.filter(r=>ok(r)&&(r.wg!=='clearly_worse'||r.m.length)).sort((a,b)=>b.pri-a.pri).slice(0,6),
+    avoid:arr.filter(r=>(r.score<-0.004||(r.wg==='clearly_worse'&&r.score<0))&&!r.m.length).sort((a,b)=>(a.score+a.wb)-(b.score+b.wb)).slice(0,3)};
 }
 const fn=e=>Array.isArray(e)?'la pareja':(HMAP[e]?.name||e);
 const thTags=m=>(m||[]).map(k=>`<span class="tagt">${TH.find(x=>x.k===k).tag}</span>`).join('');
 const allTags=r=>thTags(r.m)+(r.kf&&r.kf.fit>=0.5?kitTags(r.kf.ks.slice(0,1)):'');
 function chipW(w){const lab={carril:`vs ${fn(w.e)} en carril`,pareja:'vs los dos juntos',eq:`vs ${fn(w.e)}`,fedw:`vs ${fn(w.e)}`,fed:`${fn(w.e)} fed`}[w.kind];
   return `<span class="${w.sd>=0?'pos':'neg'}">${esc(lab)} ${sgn(w.sd)}</span>`}
-const ccard=r=>itemCard(r.it,{big:sgn(r.score),cls:r.score>=0?'pos':'neg',sub:`<div class="m">${r.it.cost?r.it.cost.toLocaleString('es-ES')+' almas · ':''}${r.n.toLocaleString('es-ES')} compras</div><div class="why">${r.why.slice(0,3).map(chipW).join('')}</div>`},allTags(r));
+const ccard=r=>itemCard(r.it,{big:sgn(r.score),cls:r.score>=0?'pos':'neg',sub:`<div class="m">${r.it.cost?r.it.cost.toLocaleString('es-ES')+' almas · ':''}${r.n.toLocaleString('es-ES')} compras</div><div class="why">${r.why.slice(0,3).map(chipW).join('')}${r.wp!=null?`<span class="${r.wp>=0?'pos':'neg'}">en general ${pp(r.wp)}</span>`:''}</div>`},allTags(r));
 const mini=(r,ph)=>`<span class="mi ${r.it.slot||''}"><img src="${r.it.img}" alt="" loading="lazy">${esc(r.it.name)} <b class="${r.score>=0?'pos':'neg'}">${sgn(r.score)}</b>${ph?` <span class="mute">${ph}</span>`:''}${allTags(r)}</span>`;
 function bestOf(P,k){const L=[];PH.forEach(ph=>Object.values(P[ph.k].res).forEach(r=>{if(r.it.cats.includes(k))L.push({...r,ph:ph.name})}));
   const by={};L.forEach(r=>{if(!by[r.it.id]||r.score>by[r.it.id].score)by[r.it.id]=r});return Object.values(by).sort((a,b)=>b.score-a.score)}
 function foeChips(list){return `<div class="row">`+list.map(e=>{const t=S.tags[e]||{};
   return `<span class="chip"><img src="${HMAP[e].img}" alt="">${esc(fn(e))}${t.mine&&S.mode!=='coach'?' <span class="tag">CARRIL</span>':''}${t.ln&&S.mode==='coach'?` <span class="mute">c${t.ln}</span>`:''}${t.fed&&S.foes.has(e)?' <span class="tagt">FED</span>':''}</span>`}).join('')+`</div>`}
-const NOTE=`<div class="sub" style="margin-top:12px">La cifra son puntos de victoria que gana ese objeto, comprado en esa fase, contra esos rivales, respecto a lo que gana normalmente con ese héroe en esa misma fase. <b>Carril</b>: solo partidas en las que ese rival iba en la misma línea (y la pareja exacta, si hay partidas). <b>Va fed</b>: ese rival pesa el doble y se suma lo que funcionó en partidas en las que su héroe acabó con 35.000+ almas en menos de 35 minutos. Las etiquetas rojas responden a lo que marcaste que hacen; las moradas (KIT) marcan objetos que potencian lo que escala en las habilidades de tu héroe. Las dos suben puestos aunque la cifra sea algo menor (los counters algo más que el kit), pero la cifra es siempre el dato real. Con pocas partidas todo se encoge hacia cero.</div>`;
+const NOTE=`<div class="sub" style="margin-top:12px">La cifra son puntos de victoria que gana ese objeto, comprado en esa fase, contra esos rivales, respecto a lo que gana normalmente con ese héroe en esa misma fase. <b>Carril</b>: solo partidas en las que ese rival iba en la misma línea (y la pareja exacta, si hay partidas). <b>Va fed</b>: ese rival pesa el doble y se suma lo que funcionó en partidas en las que su héroe acabó con 35.000+ almas en menos de 35 minutos. Las etiquetas rojas responden a lo que marcaste que hacen; las moradas (KIT) marcan objetos que potencian lo que escala en las habilidades de tu héroe. Las dos suben puestos aunque la cifra sea algo menor (los counters algo más que el kit), pero la cifra es siempre el dato real. Con pocas partidas todo se encoge hacia cero. «En general» = lo que ese objeto suma a la victoria en esa fase en cualquier partida (WPA, como en «Build del meta»): sube puestos a medio peso, y lo que resta seguro no se recomienda salvo que responda a algo que marcaste.</div>`;
 async function counterTab(){
   const H=S.hero, foes=[...S.foes], L=foes.filter(e=>S.tags[e]?.mine), N=needs();
   const [P,LS,KP,its,hs]=await Promise.all([plan(H,L),L.length?laneSouls(H,L).catch(()=>''):'',heroKit(H),get(`/v1/analytics/item-stats?hero_id=${H}&${filt()}`).catch(()=>null),get(`/v1/analytics/hero-stats?${filt()}`).catch(()=>null)]);
@@ -616,7 +671,7 @@ async function counterTab(){
     ks.forEach(k=>{const T=TH.find(x=>x.k===k), b=bestOf(P,k).slice(0,3);
       html+=`<div class="need"><div><b>${T.name}</b> <span class="mute">(${N[k].map(fn).join(', ')}) → ${T.need}</span></div><div class="row">${b.map(r=>mini(r,r.ph)).join('')||'<span class="sub">Sin datos suficientes de esos objetos con tu héroe.</span>'}</div></div>`});
   }
-  html+=`<div class="cols3">`+PH.map(ph=>{const p=P[ph.k], {buy,avoid}=phaseLists(p.res,N,KP);
+  html+=`<div class="cols3">`+PH.map(ph=>{const p=P[ph.k], {buy,avoid}=phaseLists(p.res,N,KP,p.wp);
     return `<div><h3>${ph.name} <span class="mute">· ${ph.sub}</span></h3>${ph.k==='carril'?`<div class="sub" style="margin-bottom:6px">${p.lane?'Contra '+L.map(fn).join(' y '):'Contra el equipo entero'}</div>`:''}
     ${buy.length?'<div class="items" style="grid-template-columns:1fr">'+buy.map(ccard).join('')+'</div>':'<div class="sub">Nada destaca: sigue la build del meta.</div>'}
     ${avoid.length?`<div class="sub neg" style="margin:10px 0 6px"><b>Evítalo</b></div><div class="items" style="grid-template-columns:1fr">${avoid.map(ccard).join('')}</div>`:''}</div>`}).join('')+`</div>`;
@@ -641,7 +696,7 @@ async function coachTab(){
   allies.forEach((a,i)=>{const P=plans[i], L=foes.filter(e=>ln(a)&&ln(e)===ln(a));
     html+=`<div class="build"><div class="t"><b>${esc(fn(a))}</b><span class="mute">${L.length?'Carril contra '+L.map(fn).join(' y '):'Sin carril marcado: carril contra el equipo entero'}</span></div>`;
     if(P.err){html+=`<div class="warn err">No pude consultar a ${esc(fn(a))}: ${esc(P.err)}</div></div>`;return}
-    html+=`<div class="cols3">`+PH.map(ph=>{const {buy,avoid}=phaseLists(P[ph.k].res,N,kits[i]);
+    html+=`<div class="cols3">`+PH.map(ph=>{const {buy,avoid}=phaseLists(P[ph.k].res,N,kits[i],P[ph.k].wp);
       return `<div class="cat"><div class="cn">${ph.name} · ${ph.sub}</div><div class="minis">${buy.slice(0,4).map(r=>mini(r)).join('')||'<span class="sub">Nada destaca: build del meta.</span>'}</div>${avoid.length?`<div class="cn neg" style="margin-top:4px">Evita: ${avoid.slice(0,2).map(r=>esc(r.it.name)).join(', ')}</div>`:''}</div>`}).join('')+`</div></div>`;
   });
   return html+NOTE+'</div>';
@@ -809,22 +864,60 @@ function cv(c,k,t){if(!c||!c.length)return null;if(!t)return 0;let b=null;c.forE
 function gainOf(c,src,ph){let s=0;for(const k of src.f){const a=cv(c,k,ph.t0),b=cv(c,k,ph.t1);if(a==null||b==null)return null;s+=b-a}return s}
 const nf=v=>Math.round(v).toLocaleString('es-ES');
 
+// ¿Compensa ir a por el primer guardián? Partidas reales desde la fecha elegida frente a los 10 días anteriores.
+// No depende del héroe: misma URL para todos, la caché de la página la reutiliza al cambiar de héroe.
+// objectives[].team = dueño de la torre: la tira el otro equipo.
+function guardStats(ms){
+  const s={n:0,w:0,l1:[0,0],l2:[0,0],t:[],de:[],dl:[]};
+  (ms||[]).forEach(m=>{const win=m.winning_team==='Team0'?0:1, tk=o=>o.team==='Team0'?1:0;
+    const t1=(m.objectives||[]).filter(o=>/^Tier1/.test(o.team_objective)&&o.destroyed_time_s>0).sort((a,b)=>a.destroyed_time_s-b.destroyed_time_s);
+    if(!t1.length) return;
+    const f=t1[0]; s.n++; if(tk(f)===win) s.w++; s.t.push(f.destroyed_time_s); (f.destroyed_time_s<480?s.de:s.dl).push(m.duration_s);
+    const c=[0,0]; t1.forEach(o=>{if(o.destroyed_time_s<=600)c[tk(o)]++});
+    const d=Math.abs(c[0]-c[1]); if(d){const b=d>=2?s.l2:s.l1; b[1]++; if((c[0]>c[1]?0:1)===win)b[0]++}});
+  return s;
+}
+const med=v=>{if(!v.length)return 0;const a=[...v].sort((x,y)=>x-y);return a[a.length>>1]};
+async function guardSection(){
+  const rk=+S.badge>0?'&min_average_badge='+S.badge:'', D=86400;
+  const M=(a,b)=>get(`/v1/matches/metadata?include_info=true&include_objectives=true&game_mode=normal&min_duration_s=900&limit=800&order_by=match_id&order_direction=desc&min_unix_timestamp=${a}${b?'&max_unix_timestamp='+b:''}${rk}`);
+  const [A,B]=await Promise.all([M(S.since).then(guardStats),M(S.since-10*D,S.since).then(guardStats).catch(()=>null)]);
+  if(A.n<100) return `<div class="sub">Aún hay pocas partidas con estos filtros (${A.n}) para medirlo. Baja el rango o amplía las fechas.</div>`;
+  const r=([w,n])=>n?w/n:null, P=x=>x==null?'—':pct(x), old=B&&B.n>=100;
+  const was=(x,y)=>old&&y!=null?`antes ${P(y)} · `:'';
+  const f1=A.w/A.n, l1=r(A.l1), l2=r(A.l2);
+  let h=`<div class="cols3">
+    <div class="need"><div class="mute">Quien tira el primer guardián gana</div><div class="big">${P(f1)}</div><div class="sub">${was(f1,old?B.w/B.n:null)}cae en el min ${(med(A.t)/60).toFixed(1).replace('.',',')} (mediana)</div></div>
+    <div class="need"><div class="mute">Ir un guardián por delante a los 10 min</div><div class="big">${P(l1)}</div><div class="sub">${was(l1,old?r(B.l1):null)}${A.l1[1].toLocaleString('es-ES')} partidas</div></div>
+    <div class="need"><div class="mute">Dos o más por delante a los 10 min</div><div class="big">${P(l2)}</div><div class="sub">${was(l2,old?r(B.l2):null)}${A.l2[1].toLocaleString('es-ES')} partidas</div></div></div>`;
+  const tips=[];
+  // Solo se dice «más» o «menos» si la diferencia pasa de 2 errores típicos: con ~300 partidas por lado, 3-4 puntos son ruido.
+  if(old&&l1!=null&&r(B.l1)!=null){const b1=r(B.l1), d=l1-b1, se=Math.sqrt(l1*(1-l1)/A.l1[1]+b1*(1-b1)/B.l1[1]);
+    tips.push(d>2*se?`Ir por delante en torres a los 10 min <b>pesa más que antes</b> (${sgn(d)} puntos): el carril agresivo para tirar el guardián se paga.`:
+      d<-2*se?`Ir por delante en torres a los 10 min <b>pesa menos que antes</b> (${sgn(d)} puntos): no fuerces el guardián a costa de morir.`:
+      `Ir por delante en torres a los 10 min pesa lo mismo que en los 10 días anteriores: la diferencia (${sgn(d)}) cabe en el margen de error.`)}
+  tips.push(`El primer guardián solo no gana la partida: quien lo tira gana unas ${Math.round(f1*10)} de cada 10. Lo que más pesa es sumar torres antes del min 10.`);
+  if(A.de.length>=50&&A.dl.length>=50) tips.push(`Tirarlo antes del min 8 ${med(A.de)<med(A.dl)-60?'acorta':'no acorta'} la partida: ${Math.round(med(A.de)/60)} min de mediana frente a ${Math.round(med(A.dl)/60)} si cae más tarde.`);
+  return h+`<div class="sub" style="margin-top:8px">${tips.join(' ')}</div><div class="sub mute" style="margin-top:4px">${A.n.toLocaleString('es-ES')} partidas de 15+ min desde la fecha elegida${+S.badge>0?', '+BADGE[S.badge]:''}${old?`, frente a ${B.n.toLocaleString('es-ES')} de los 10 días anteriores`:''}. Mide equipos, no héroes.</div>`;
+}
 async function farmTab(){
   const H=S.hero, now=Math.floor(Date.now()/3600000)*3600, D=86400, ph=FPH[S.fph]||FPH.media;
   const b=+S.badge, eb=b<100?100:b<110?110:null, rk=b>0?'&min_average_badge='+b:'';
   const tw=`&min_game_time_s=${ph.a}`+(ph.b?`&max_game_time_s=${ph.b}`:''), kdT=Math.max(S.since,now-3*D), acc=S.acc, aT=S.since;
   const C='/v1/analytics/player-performance-curve?resolution=0&hero_ids='+H;
-  const [cR,cE,map,kd,me]=await Promise.all([
+  const [cR,cE,map,kd,me,GS]=await Promise.all([
     get(`${C}&${filt()}`),
     eb?get(`${C}&min_unix_timestamp=${S.since}&min_average_badge=${eb}`).catch(()=>null):null,
     get('/v1/assets/map').catch(()=>null),
     get(`/v1/analytics/kill-death-stats?hero_ids=${H}&min_unix_timestamp=${kdT}${rk}${tw}`).catch(()=>null),
     acc?Promise.all([get(`${C}&account_ids=${acc.id}&min_unix_timestamp=${aT}`),get(`/v1/players/hero-stats?account_ids=${acc.id}&min_unix_timestamp=${aT}`),
-      get(`/v1/analytics/kill-death-stats?hero_ids=${H}&account_ids=${acc.id}&min_unix_timestamp=${aT}${tw}`).catch(()=>null)]).catch(()=>null):null
+      get(`/v1/analytics/kill-death-stats?hero_ids=${H}&account_ids=${acc.id}&min_unix_timestamp=${aT}${tw}`).catch(()=>null)]).catch(()=>null):null,
+    guardSection().catch(()=>'<div class="sub">No pude leer las partidas ahora mismo.</div>')
   ]);
   const mine=me&&(me[1]||[]).find(x=>x.hero_id===H), myN=mine?mine.matches_played:0;
   const ser=[{k:'r',n:BADGE[b]||'tu rango',c:cR},{k:'e',n:BADGE[eb]||'',c:cE},{k:'m',n:acc?acc.name:'',c:myN>=3?me[0]:null}].filter(s=>s.c&&s.c.length);
   let h=`<div class="panel"><h2>${esc(HMAP[H].name)} · farmeo y mapa<a class="guia" href="duo.html#heroe-id-${H}">Ficha completa en la guía →</a></h2>`+accBar(acc,myN);
+  h+=`<h3>¿Compensa ir a por el primer guardián?</h3>`+GS;
   h+=`<h3>Ritmo de almas</h3>`+ritmo(ser);
   h+=`<div class="row" style="margin:18px 0 0">`+Object.entries(FPH).map(([k,p])=>`<button class="tb${(S.fph||'media')===k?' on':''}" data-fph="${k}">${p.n} · ${p.sub}</button>`).join('')+`</div>`;
   h+=`<h3>De dónde salen las almas · ${ph.n.toLowerCase()}</h3>`+fuentes(ser,ph);
