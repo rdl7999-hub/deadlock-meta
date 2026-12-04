@@ -84,6 +84,22 @@ a.guia{font-size:13px;font-weight:400;color:var(--acc);margin-left:8px;white-spa
 .mi img{width:26px;height:26px}
 .mi.weapon{border-left-color:var(--weapon)}.mi.vitality{border-left-color:var(--vitality)}.mi.spirit{border-left-color:var(--spirit)}
 .minis{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.tl{display:flex;flex-direction:column;gap:6px}
+.tlh{font:600 13px/1.2 var(--f-label);text-transform:uppercase;letter-spacing:.08em;margin:10px 0 2px}
+.st{display:grid;grid-template-columns:48px 38px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:9px;padding:7px 9px}
+.st.weapon{border-left-color:var(--weapon)}.st.vitality{border-left-color:var(--vitality)}.st.spirit{border-left-color:var(--spirit)}
+.st img{width:38px;height:38px}
+.st .no{display:flex;flex-direction:column;align-items:center;line-height:1.1}
+.st .no b{font:800 20px/1 var(--f-display)}
+.st .no span{font-size:11px;color:var(--mute);white-space:nowrap}
+.st .n{font:700 16px/1.15 var(--f-label)}
+.st .m{font-size:12px;color:var(--mute)}
+.fate{font:700 12px/1.15 var(--f-label);letter-spacing:.04em;border-radius:6px;padding:4px 8px;text-align:center;white-space:nowrap;min-width:132px}
+.fate small{display:block;font-size:11px;font-weight:400;letter-spacing:0;white-space:normal;max-width:18ch;margin-top:2px}
+.fate.keep{background:color-mix(in srgb,var(--good) 16%,transparent);color:var(--good)}
+.fate.sell{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
+.fate.up{background:color-mix(in srgb,var(--fg) 9%,transparent);color:var(--fg)}
+@media (max-width:600px){.st{grid-template-columns:40px 32px minmax(0,1fr)}.st img{width:32px;height:32px}.st .fate{grid-column:2/-1;justify-self:start;text-align:left;min-width:0}.fate small{display:inline;max-width:none;margin:0 0 0 6px}}
 .who{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;margin-left:6px}.who img{width:22px;height:22px;border-radius:50%}
 @media (max-width:900px){.cols3{grid-template-columns:1fr}}
 .tip{position:fixed;pointer-events:none;background:var(--surface);color:var(--fg);box-shadow:var(--shadow);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.5;z-index:20;display:none;max-width:280px}
@@ -220,12 +236,12 @@ async function init(){
   $('#since').onchange=e=>{S.since=+e.target.value;run()};
   try{
     const [heroes,items,patches]=await Promise.all([
-      get('/v1/assets/heroes?language=spanish&only_active=true'),
+      get('/v1/assets/heroes?language=english&only_active=true'),
       get('/v1/assets/items/by-type/upgrade?language=spanish'),
       get('/v2/patches').catch(()=>[])
     ]);
-    HEROES=heroes.filter(h=>h.player_selectable!==false&&!h.disabled).map(h=>({id:h.id,name:h.class_name==='hero_baba'?'Yagá (Baba)':clean(h.name),img:h.images.icon_image_small_webp||h.images.icon_image_small,sig:['signature1','signature2','signature3','signature4'].map(k=>h.items&&h.items[k]).filter(Boolean)}))
-      .sort((a,b)=>a.name.localeCompare(b.name,'es'));
+    HEROES=heroes.filter(h=>h.player_selectable!==false&&!h.disabled).map(h=>({id:h.id,name:clean(h.name),img:h.images.icon_image_small_webp||h.images.icon_image_small,sig:['signature1','signature2','signature3','signature4'].map(k=>h.items&&h.items[k]).filter(Boolean)}))
+      .sort((a,b)=>a.name.localeCompare(b.name,'en')); // héroes con su nombre en inglés, por orden alfabético; los objetos siguen en español
     HEROES.forEach(h=>HMAP[h.id]=h);
     items.forEach(i=>IMAP[i.id]={id:i.id,name:clean(i.name),slot:i.item_slot_type,tier:i.item_tier,cost:i.cost,img:i.shop_image_webp||i.shop_image||i.image_webp,active:i.is_active_item,cats:cats(i),sus:sus(i),kit:kitOf(i)});
     {const CN={};items.forEach(i=>CN[i.class_name]=i.id);items.forEach(i=>(i.component_items||[]).forEach(c=>{const x=IMAP[CN[c]];if(x)(x.ups||(x.ups=[])).push(i.id)}));}
@@ -622,16 +638,16 @@ async function plan(H,laneFoes){
     Promise.all(fedIds.map(e=>Promise.all([q(`min_bought_at_s=600&enemy_hero_ids=${e}&min_enemy_networth=35000&max_duration_s=2100`),q(`min_bought_at_s=600&enemy_hero_ids=${e}`)]).catch(()=>null))),
     Promise.all(PH.map(ph=>wpa(ph.k).catch(()=>null)))
   ]);
-  // Todas las fases miran a los 6 rivales: lo que compras en carril te acompaña la partida entera. Los rivales de línea
-  // suman encima en carril (sus partidas en la misma línea y la pareja exacta), sin quitarle el sitio al resto.
+  // Carril (min 0-10): manda contra quién vas en la línea (sus partidas en la misma línea y la pareja exacta); sin carril
+  // marcado, contra el equipo entero. Media y final, contra los 6: lo del carril que luego no sirva sale marcado para vender.
   // Los datos de «va fed» son de compras después del minuto 10: solo entran en media y final.
-  const team=(rows,lateFed,extra=[])=>{
+  const team=(rows,lateFed)=>{
     const terms=foes.map(e=>{const fd=S.tags[e]?.fed;return {e,kind:fd?'fedw':'eq',w:fd?2:1,c:agg(rows,e)}});
     if(lateFed) fedIds.forEach((e,i)=>{const x=feds[i];if(!x)return;const c=agg(x[0]);if(c.M)terms.push({e,kind:'fed',w:1,c,ref:agg(x[1])})});
-    return score(terms.concat(extra),agg(rows),40,0.5)};
+    return score(terms,agg(rows),40,0.5)};
   const lx=L.map((e,i)=>({e,kind:'carril',w:1,c:agg(lanes[i])})).filter(t=>t.c.M);
   if(duo){const c=agg(duo);if(c.M)lx.push({e:L,kind:'pareja',w:1,c})}
-  const P={carril:{res:team(lt,false,lx),lane:lx.length>0,n:L.length?Math.min(...L.map((e,i)=>agg(lanes[i]).M)):0},
+  const P={carril:lx.length?{res:score(lx,agg(lt),60,0),lane:true,n:Math.min(...L.map((e,i)=>agg(lanes[i]).M))}:{res:team(lt,false),lane:false,n:0},
     media:{res:team(mid,true)},final:{res:team(late,true)}};
   PH.forEach((ph,i)=>P[ph.k].wp=wp[i]&&wp[i][H]||null);
   return P;
@@ -661,60 +677,99 @@ function bestOf(P,k){const L=[];PH.forEach(ph=>Object.values(P[ph.k].res).forEac
   const by={};L.forEach(r=>{if(!by[r.it.id]||r.score>by[r.it.id].score)by[r.it.id]=r});return Object.values(by).sort((a,b)=>b.score-a.score)}
 function foeChips(list){return `<div class="row">`+list.map(e=>{const t=S.tags[e]||{};
   return `<span class="chip"><img src="${HMAP[e].img}" alt="">${esc(fn(e))}${t.mine&&S.mode!=='coach'?' <span class="tag">CARRIL</span>':''}${t.ln&&S.mode==='coach'?` <span class="mute">c${t.ln}</span>`:''}${t.fed&&S.foes.has(e)?' <span class="tagt">FED</span>':''}</span>`}).join('')+`</div>`}
-const NOTE=`<div class="sub" style="margin-top:12px">La cifra son puntos de victoria que gana ese objeto, comprado en esa fase, contra esos rivales, respecto a lo que gana normalmente con ese héroe en esa misma fase. <b>Todas las fases</b> cuentan contra los rivales marcados a la vez, no solo contra tu carril: lo que compras pronto te dura la partida entera. En carril, los que marques como rivales de línea suman además sus partidas en la misma línea (y la pareja exacta, si hay). <b>Tu build para esta partida</b> reparte las almas que lleva tu héroe de media en cada fase (sale de su curva de almas real) y la cierra cuando ya ha terminado la mitad de las partidas; cabe en los 12 huecos básicos y, si se llenan, propone vender lo barato. <b>Va fed</b>: ese rival pesa el doble y se suma lo que funcionó en partidas en las que su héroe acabó con 35.000+ almas en menos de 35 minutos. Las etiquetas rojas responden a lo que marcaste que hacen; las moradas (KIT) marcan objetos que potencian lo que escala en las habilidades de tu héroe. Las dos suben puestos aunque la cifra sea algo menor (los counters algo más que el kit), pero la cifra es siempre el dato real. Con pocas partidas todo se encoge hacia cero. «En general» = lo que ese objeto suma a la victoria en esa fase en cualquier partida (WPA, como en «Build del meta»): sube puestos a medio peso, y lo que resta seguro no se recomienda salvo que responda a algo que marcaste.</div>`;
-// ---------- Una sola build para la partida entera ----------
+const NOTE=`<div class="sub" style="margin-top:12px">La cifra son puntos de victoria que gana ese objeto, comprado en esa fase, contra esos rivales, respecto a lo que gana normalmente con ese héroe en esa misma fase. <b>Carril</b> (min 0-10): solo partidas en las que ese rival iba en tu misma línea (y la pareja exacta, si hay); sin carril marcado, contra el equipo entero. <b>Media y final</b>: contra todos los rivales marcados a la vez. <b>Tu build para esta partida</b> va en orden de compra: el minuto sale de la curva de almas real de tu héroe (cuándo suele llevar ya ese dinero) y la build se cierra cuando ya ha terminado la mitad de las partidas. En carril solo entran objetos de 800 y como mucho uno de 1600; después, nada suelto de 800 (ocuparía un hueco para venderlo al poco). Cuenta con los 9 huecos que tienes desde el principio: con ellos llenos, vende lo barato que menos sirve ya contra este equipo (te devuelven la mitad) para meter algo que cueste al menos el doble. Cada Walker que tire tu equipo abre un hueco más (hasta 3): con uno libre, no hace falta vender. <b>Va fed</b>: ese rival pesa el doble y se suma lo que funcionó en partidas en las que su héroe acabó con 35.000+ almas en menos de 35 minutos. Las etiquetas rojas responden a lo que marcaste que hacen; las moradas (KIT) marcan objetos que potencian lo que escala en las habilidades de tu héroe. Las dos suben puestos aunque la cifra sea algo menor (los counters algo más que el kit), pero la cifra es siempre el dato real. Con pocas partidas todo se encoge hacia cero. «En general» = lo que ese objeto suma a la victoria en esa fase en cualquier partida (WPA, como en «Build del meta»): sube puestos a medio peso, y lo que resta seguro no se recomienda salvo que responda a algo que marcaste.</div>`;
+// ---------- Una sola build para la partida entera, en orden de compra ----------
 // Almas de cada fase según la curva real del héroe con estos filtros. La fase final acaba cuando ya ha terminado la mitad
-// de las partidas: más allá sería una build para partidas que casi nunca llegan.
+// de las partidas: más allá sería una build para partidas que casi nunca llegan. when(s) = minuto en que el héroe suele
+// llevar ya «s» almas ganadas (la curva al revés): de ahí sale el minuto de cada compra.
 const curveOf=H=>get(`/v1/analytics/player-performance-curve?resolution=0&hero_ids=${H}&${filt()}`).catch(()=>null);
 function soulBudget(curve){
-  const c=(curve||[]).filter(p=>p.samples>0&&p.net_worth_avg!=null).sort((a,b)=>a.game_time-b.game_time);
-  if(c.length<5) return {carril:8000,media:19000,final:11000,end:1950,est:true};
-  const at=t=>{for(let i=1;i<c.length;i++){const a=c[i-1],b=c[i];if(b.game_time>=t)return a.net_worth_avg+(t-a.game_time)/((b.game_time-a.game_time)||1)*(b.net_worth_avg-a.net_worth_avg)}return c[c.length-1].net_worth_avg};
+  let c=(curve||[]).filter(p=>p.samples>0&&p.net_worth_avg!=null&&p.game_time>0).sort((a,b)=>a.game_time-b.game_time);
+  const est=c.length<5;
+  if(est) c=[{game_time:600,net_worth_avg:8000,samples:2},{game_time:1500,net_worth_avg:27000,samples:2},{game_time:1950,net_worth_avg:38000,samples:1}];
+  c=[{game_time:0,net_worth_avg:0,samples:c[0].samples},...c];
+  const lerp=(xa,ya,xb,yb,x)=>ya+(x-xa)/((xb-xa)||1)*(yb-ya);
+  const at=t=>{for(let i=1;i<c.length;i++)if(c[i].game_time>=t)return lerp(c[i-1].game_time,c[i-1].net_worth_avg,c[i].game_time,c[i].net_worth_avg,t);return c[c.length-1].net_worth_avg};
+  const when=s=>{for(let i=1;i<c.length;i++)if(c[i].net_worth_avg>=s)return lerp(c[i-1].net_worth_avg,c[i-1].game_time,c[i].net_worth_avg,c[i].game_time,s);return c[c.length-1].game_time};
   const s0=Math.max(...c.map(p=>p.samples));let end=c[c.length-1].game_time;
   for(let i=1;i<c.length;i++)if(c[i].samples<s0/2){const a=c[i-1],b=c[i];end=a.game_time+(a.samples-s0/2)/((a.samples-b.samples)||1)*(b.game_time-a.game_time);break}
   end=Math.max(1800,end);
-  return {carril:at(600),media:at(1500)-at(600),final:at(end)-at(1500),end};
+  return {carril:at(600),media:at(1500)-at(600),final:at(end)-at(1500),end,est,when};
 }
-// Reparte esas almas fase a fase. En cada una compra lo que más suma contra los 6 rivales a la vez (counters, kit del héroe
-// y lo que el juego premia) y, antes que nada, lo que tapa algo marcado que aún no tapa nada de la build. Un componente
-// que ya llevas abarata su mejora y no gasta hueco. Con los 12 huecos llenos, vende lo barato (recuperas la mitad) para
-// meter algo que valga al menos el doble. En carril, como mucho 6 objetos: es lo que compra de media un jugador.
-const SLOTS=12;
+// Reparte esas almas fase a fase. En carril compra lo que mejor va contra tu línea; después, lo que más suma contra los 6
+// a la vez (counters, kit del héroe y lo que el juego premia) y, antes que nada, lo que tapa algo marcado que aún no tapa
+// nada de la build. Carril: objetos de 800 y como mucho uno de 1600, 6 como mucho; si con lo que destaca no llegan a 4, se
+// completa con lo que no empeora contra tu línea. Pasado el carril, nada suelto de 800: ocuparía un hueco para venderlo al
+// poco. Un componente que ya llevas abarata su mejora y no gasta hueco.
+// Huecos: 9 desde el principio y 1 más por cada Walker que tire tu equipo (hasta 3; parche del 21-11-2025). Se planifica
+// con los 9 seguros: con ellos llenos, vende lo barato que menos sirve ya en esa fase (te devuelven la mitad) para meter
+// algo que cueste al menos el doble. Así lo marcado para vender vale aunque no caiga ningún Walker.
+const SLOTS=9, T1=800, T2=1600;
 function buildPath(P,N,KP,BG){
-  const have=new Map(), covered=new Set(), out={end:BG.end,est:BG.est};let carry=0,slots=0;
+  const have=new Map(), covered=new Set(), seq=[], out={end:BG.end,est:BG.est};let carry=0,slots=0;
+  const held=()=>[...have.values()].filter(h=>!h.to&&!h.sold);
   PH.forEach(ph=>{
-    let bud=BG[ph.k]+carry;const list=[], cand=rankRes(P[ph.k].res,N,KP,P[ph.k].wp).filter(okBuy);
-    for(;;){let best=null,bv=-Infinity,bc=0,bf=null,bs=null;
-      cand.forEach(r=>{const id=r.it.id, c0=r.it.cost||0;if(have.has(id)||(r.it.ups||[]).some(u=>have.has(u)))return;
-        const from=[...have.values()].find(h=>!h.to&&!h.sold&&(h.it.ups||[]).includes(id));
-        if(!from&&ph.k==='carril'&&list.filter(x=>!x.from).length>=6)return;
+    let bud=BG[ph.k]+carry;const list=[], lane=ph.k==='carril', ranked=rankRes(P[ph.k].res,N,KP,P[ph.k].wp), now={}, slots0=slots;
+    ranked.forEach(r=>now[r.it.id]=r.pri);
+    const val=h=>now[h.it.id]??-1, fresh=()=>list.filter(x=>!x.from).length;
+    const fill=ok=>{for(;;){let best=null,bv=-Infinity,bc=0,bf=null,bs=null;
+      ranked.forEach(r=>{const id=r.it.id, c0=r.it.cost||0;if(!ok(r)||have.has(id)||(r.it.ups||[]).some(u=>have.has(u)))return;
+        const from=held().find(h=>(h.it.ups||[]).includes(id));
+        if(lane&&(c0>T2||(c0>T1&&list.some(x=>(x.it.cost||0)>T1))||(!from&&fresh()>=6)))return;
+        if(!lane&&!from&&c0<T2)return;
         let sell=null;
-        if(!from&&slots>=SLOTS){sell=[...have.values()].filter(h=>!h.to&&!h.sold&&h.ph!==ph.k&&(h.it.cost||0)*2<=c0&&h.pri<r.pri).sort((a,b)=>(a.it.cost-b.it.cost)||(a.pri-b.pri))[0];if(!sell)return}
+        if(!from&&slots>=SLOTS){sell=held().filter(h=>h.ph!==ph.k&&(h.it.cost||0)*2<=c0&&val(h)<r.pri).sort((a,b)=>((a.it.cost||0)-(b.it.cost||0))||(val(a)-val(b)))[0];if(!sell)return}
         const cost=Math.max(0,c0-(from?from.it.cost||0:0)-(sell?Math.round((sell.it.cost||0)/2):0));
         if(cost>bud+150)return;
         const v=r.pri+(r.m.some(k=>!covered.has(k))?0.01:0);
         if(v>bv){bv=v;best=r;bc=cost;bf=from;bs=sell}});
-      if(!best)break;
+      if(!best)return;
       const e={...best,ph:ph.k,cost:bc,from:bf,sell:bs};
-      if(bf)bf.to=e;else if(bs)bs.sold={ph:ph.name,for:best.it};else slots++;
+      if(bf)bf.to=e;else if(bs)bs.sold=e;else slots++;
       have.set(best.it.id,e);list.push(e);bud-=bc;best.m.forEach(k=>covered.add(k));
-    }
-    out[ph.k]={items:list,bud:BG[ph.k],left:Math.max(0,bud)};carry=Math.max(0,bud);
+    }};
+    fill(okBuy);
+    if(lane&&fresh()<4) fill(r=>!isBad(r)&&r.score>-0.003&&r.wg!=='clearly_worse');
+    // Orden de compra dentro de la fase: de barato a caro (en carril, los de 800 y al final el de 1600). Las ventas se
+    // reparten otra vez en ese orden: vende quien llega con los huecos ya llenos, lo más barato primero.
+    list.sort((a,b)=>((a.it.cost||0)-(b.it.cost||0))||(b.pri-a.pri));
+    const sold=list.filter(e=>e.sell).map(e=>e.sell).sort((a,b)=>(a.it.cost||0)-(b.it.cost||0));
+    list.forEach(e=>{if(e.sell){e.sell.sold=null;e.sell=null}});
+    let free=SLOTS-slots0;
+    list.forEach(e=>{if(e.from)return;if(free>0){free--;return}const s=sold.shift();if(s){e.sell=s;s.sold=e}});
+    list.forEach(e=>e.cost=Math.max(0,(e.it.cost||0)-(e.from?e.from.it.cost||0:0)-(e.sell?Math.round((e.sell.it.cost||0)/2):0)));
+    out[ph.k]={items:list,bud:BG[ph.k],spent:list.reduce((s,e)=>s+e.cost,0),left:Math.max(0,bud)};carry=Math.max(0,bud);seq.push(...list);
   });
-  out.slots=slots;out.ids=new Set(have.keys());out.open=Object.keys(N).filter(k=>!covered.has(k));
+  // Minuto de cada compra: cuando el héroe suele llevar ganado lo que llevas gastado hasta ahí, nunca antes de su fase.
+  const T0={carril:0,media:600,final:1500}, TE={carril:600,media:1500,final:BG.end};let spent=0,t=0;
+  seq.forEach((e,i)=>{spent+=e.cost;t=Math.max(t,T0[e.ph],BG.when(spent));e.t=Math.min(t,TE[e.ph]);e.no=i+1});
+  out.slots=slots;out.ids=new Set(have.keys());out.open=Object.keys(N).filter(k=>!covered.has(k));out.keep=held();
+  // Lo siguiente que compraría con almas de sobra y huecos de Walker (o subiendo algo que ya llevas).
+  out.extra=rankRes(P.final.res,N,KP,P.final.wp).filter(r=>okBuy(r)&&!have.has(r.it.id)&&!(r.it.ups||[]).some(u=>have.has(u)))
+    .sort((a,b)=>b.pri-a.pri).slice(0,3).map(r=>{const f=out.keep.find(h=>(h.it.ups||[]).includes(r.it.id));return {r,f,pay:(r.it.cost||0)-(f?f.it.cost||0:0)}});
   const bad={};PH.forEach(ph=>rankRes(P[ph.k].res,N,KP,P[ph.k].wp).filter(isBad).forEach(r=>{if(!have.has(r.it.id)&&(!bad[r.it.id]||r.score<bad[r.it.id].score))bad[r.it.id]={...r,ph:ph.name}}));
   out.avoid=Object.values(bad).sort((a,b)=>a.score-b.score).slice(0,4);
   return out;
 }
-const n100=v=>nf(Math.round(v/100)*100), byCost=L=>L.slice().sort((a,b)=>(a.it.cost||0)-(b.it.cost||0));
+const n100=v=>nf(Math.round(v/100)*100), mm=t=>Math.max(1,Math.round(t/60));
 const phSub=(ph,BP)=>ph.k==='final'?`min 25-${Math.round(BP.end/60)}`:ph.sub;
-function pathSection(BP,N,name){
-  const pcard=e=>itemCard(e.it,{big:sgn(e.score),cls:e.score>=0?'pos':'neg',sub:`<div class="m">${e.from?`mejora de ${esc(e.from.it.name)} · pagas ${nf(e.cost)}`:e.sell?`vende ${esc(e.sell.it.name)} · pagas ${nf(e.cost)}`:`${nf(e.cost)} almas`}${e.to?` · luego súbelo a ${esc(e.to.it.name)}`:''}${e.sold?` · <span class="neg">véndelo en ${esc(e.sold.ph.toLowerCase())} por ${esc(e.sold.for.name)}</span>`:''}</div><div class="why">${e.why.slice(0,3).map(chipW).join('')}${e.wp!=null?`<span class="${e.wp>=0?'pos':'neg'}">en general ${pp(e.wp)}</span>`:''}</div>`},allTags(e));
-  let h=`<div class="sub" style="margin-bottom:8px">Una sola build, de la primera compra al final, pensada contra los ${S.foes.size} rivales a la vez y para sacarle todo a ${esc(name)}: en cada fase gasta las almas que lleva de media a esa altura${BP.est?' (aprox.: no pude leer su curva de almas)':''} en lo que más suma contra este equipo, con lo que potencia su kit (KIT) y lo que el juego premia ahora. Lo que marcaste que hacen los rivales entra antes.</div>`;
-  h+='<div class="cols3">'+PH.map(ph=>{const x=BP[ph.k];
-    return `<div><h3>${ph.name} <span class="mute">· ${phSub(ph,BP)} · ≈${n100(x.bud)} almas</span></h3>`+
-      (x.items.length?'<div class="items" style="grid-template-columns:1fr">'+byCost(x.items).map(pcard).join('')+'</div>':'<div class="sub">Nada destaca contra este equipo: sigue la build del meta.</div>')+
-      (ph.k==='final'&&x.left>1500?`<div class="sub" style="margin-top:6px">Sobran ≈${n100(x.left)} almas: ${BP.slots>=SLOTS?'con los 12 huecos llenos, úsalas en los huecos extra que abren los objetivos (lista por fases de abajo).':'nada más supera el corte contra este equipo; completa con «Build del meta».'}</div>`:'')+'</div>'}).join('')+'</div>';
+// Qué pasa luego con cada compra: se queda hasta el final, se mejora (el componente desaparece) o se vende para hacer hueco.
+const fate=e=>e.to?`<span class="fate up">SE MEJORA · min ${mm(e.to.t)}<small>a ${esc(e.to.it.name)} (#${e.to.no})</small></span>`:
+  e.sold?`<span class="fate sell">VÉNDELA · min ${mm(e.sold.t)}<small>para ${esc(e.sold.it.name)} (#${e.sold.no})</small></span>`:
+  `<span class="fate keep">SE QUEDA<small>hasta el final</small></span>`;
+function stepRow(e){
+  const how=e.from?`mejora de ${esc(e.from.it.name)} (#${e.from.no}) · pagas ${nf(e.cost)}`:
+    e.sell?`vende ${esc(e.sell.it.name)} (#${e.sell.no}, te devuelven ${nf(Math.round((e.sell.it.cost||0)/2))}) · pagas ${nf(e.cost)}`:`${nf(e.cost)} almas`;
+  return `<div class="st ${e.it.slot||''}"><div class="no"><b>${e.no}</b><span>min ${mm(e.t)}</span></div><img src="${e.it.img}" alt="" loading="lazy"><div class="b"><div class="n">${esc(e.it.name)} <span class="${e.score>=0?'pos':'neg'}">${sgn(e.score)}</span>${allTags(e)}</div><div class="m">${how}</div><div class="why">${e.why.slice(0,2).map(chipW).join('')}${e.wp!=null?`<span class="${e.wp>=0?'pos':'neg'}">en general ${pp(e.wp)}</span>`:''}</div></div>${fate(e)}</div>`;
+}
+function pathSection(BP,N,name,vsLane){
+  let h=`<div class="sub" style="margin-bottom:8px">Cómpralo en este orden. El minuto es cuando ${esc(name)} suele llevar ya esas almas${BP.est?' (aprox.: no pude leer su curva de almas)':''}. A la derecha, qué pasa luego con cada objeto: <b class="pos">se queda</b> hasta el final, <b>se mejora</b> (pagas la diferencia y no gasta hueco) o <b class="neg">véndela</b> cuando se llenen los 9 huecos, para meter algo mejor. Carril ${vsLane}: objetos de 800 y como mucho uno de 1600 al final. Media y final: contra los ${S.foes.size} a la vez, con lo que potencia su kit (KIT) y lo que el juego premia ahora; lo que marcaste que hacen los rivales entra antes.</div>`;
+  h+='<div class="tl">'+PH.map(ph=>{const x=BP[ph.k];
+    return `<div class="tlh">${ph.name} <span class="mute">· ${phSub(ph,BP)} · ≈${n100(x.bud)} almas ganadas · gastas ${n100(x.spent)}</span></div>`+
+      (x.items.length?x.items.map(stepRow).join(''):'<div class="sub">Nada destaca contra este equipo: sigue la build del meta.</div>')}).join('')+'</div>';
+  if(BP.keep.length){const L=BP.final.left;
+    h+=`<h3>Build final · ${BP.keep.length} de ${SLOTS} huecos</h3><div class="row">${BP.keep.map(e=>`<span class="mi ${e.it.slot||''}"><img src="${e.it.img}" alt="" loading="lazy">${esc(e.it.name)} <span class="mute">#${e.no}</span>${allTags(e)}</span>`).join('')}</div>`+
+      `<div class="sub" style="margin-top:6px">Cada Walker que tire tu equipo abre un hueco más (hasta 3). Si tienes uno libre cuando toque vender, no vendas: quédate el objeto.${BP.extra.length?` ${L>1500?`Te sobran ≈${n100(L)} almas al final: con`:'Si te sobran almas, con'} un hueco de Walker libre lo siguiente sería: ${BP.extra.map(x=>`${esc(x.r.it.name)} (${x.f?`mejora de ${esc(x.f.it.name)}, +`:''}${nf(x.pay)})`).join(', ')}.`:''}</div>`}
   if(BP.open.length) h+=`<div class="sub" style="margin-top:6px">Sin respuesta en la build a: ${BP.open.map(k=>esc(TH.find(x=>x.k===k).name.toLowerCase())).join(', ')} — con ${esc(name)} no hay datos que lo respalden; mira «Respuesta a lo que hacen».</div>`;
   if(BP.avoid.length) h+=`<div class="sub neg" style="margin:10px 0 6px"><b>Contra este equipo, no</b></div><div class="row">${BP.avoid.map(r=>mini(r,r.ph)).join('')}</div>`;
   return h;
@@ -723,8 +778,9 @@ async function counterTab(){
   const H=S.hero, foes=[...S.foes], L=foes.filter(e=>S.tags[e]?.mine), N=needs();
   const [P,LS,KP,its,hs,CV]=await Promise.all([plan(H,L),L.length?laneSouls(H,L).catch(()=>''):'',heroKit(H),get(`/v1/analytics/item-stats?hero_id=${H}&${filt()}`).catch(()=>null),get(`/v1/analytics/hero-stats?${filt()}`).catch(()=>null),curveOf(H)]);
   let html=`<div class="panel"><div class="t2"><h2>${esc(HMAP[H].name)} contra su equipo</h2><button class="copy" data-share>Copiar enlace del plan</button></div>${foeChips(foes)}`;
-  if(L.length&&P.carril.n<300) html+=`<div class="warn">Pocas partidas de ${esc(HMAP[H].name)} contra ${L.map(fn).join(' y ')} en la misma línea: la fase de carril es orientativa.</div>`;
-  html+=`<h3>Tu build para esta partida</h3>`+pathSection(buildPath(P,N,KP,soulBudget(CV)),N,HMAP[H].name);
+  if(!L.length) html+=`<div class="warn">Marca quién va en tu carril (arriba, «En mi carril») para afinar la fase de carril. Mientras tanto la calculo contra el equipo entero.</div>`;
+  else if(P.carril.n<300) html+=`<div class="warn">Pocas partidas de ${esc(HMAP[H].name)} contra ${L.map(fn).join(' y ')} en la misma línea: ${P.carril.lane?'la fase de carril es orientativa':'la fase de carril la calculo contra el equipo entero'}.</div>`;
+  html+=`<h3>Tu build para esta partida, en orden</h3>`+pathSection(buildPath(P,N,KP,soulBudget(CV)),N,HMAP[H].name,P.carril.lane?'contra '+L.map(fn).join(' y ')+' (tu línea)':'contra el equipo entero');
   html+=LS||'';
   const ks=Object.keys(N);
   if(ks.length){
@@ -733,7 +789,7 @@ async function counterTab(){
       html+=`<div class="need"><div><b>${T.name}</b> <span class="mute">(${N[k].map(fn).join(', ')}) → ${T.need}</span></div><div class="row">${b.map(r=>mini(r,r.ph)).join('')||'<span class="sub">Sin datos suficientes de esos objetos con tu héroe.</span>'}</div></div>`});
   }
   html+=`<h3>Más opciones por fase</h3><div class="sub" style="margin-bottom:6px">Lo mejor de cada fase sin mirar almas ni huecos, por si quieres cambiar algo de la build.</div><div class="cols3">`+PH.map(ph=>{const p=P[ph.k], {buy,avoid}=phaseLists(p.res,N,KP,p.wp);
-    return `<div><h3>${ph.name} <span class="mute">· ${ph.sub}</span></h3>${ph.k==='carril'?`<div class="sub" style="margin-bottom:6px">Contra los ${foes.length}${p.lane?', con peso extra para '+L.map(fn).join(' y ')+' (tu carril)':''}</div>`:''}
+    return `<div><h3>${ph.name} <span class="mute">· ${ph.sub}</span></h3>${ph.k==='carril'?`<div class="sub" style="margin-bottom:6px">${p.lane?'Contra '+L.map(fn).join(' y ')+' (tu carril)':'Contra el equipo entero'}</div>`:''}
     ${buy.length?'<div class="items" style="grid-template-columns:1fr">'+buy.map(ccard).join('')+'</div>':'<div class="sub">Nada destaca: sigue la build del meta.</div>'}
     ${avoid.length?`<div class="sub neg" style="margin:10px 0 6px"><b>Evítalo</b></div><div class="items" style="grid-template-columns:1fr">${avoid.map(ccard).join('')}</div>`:''}</div>`}).join('')+`</div>`;
   const me=hs&&hs.find(x=>x.hero_id===H);
@@ -755,11 +811,11 @@ async function coachTab(){
   } else html+=`<div class="sub" style="margin-top:8px">Marca qué hace cada rival (cura, balas, controles…) y aquí se reparte quién compra cada counter.</div>`;
   html+=`<h3>Plan por jugador</h3>`;
   allies.forEach((a,i)=>{const P=plans[i], L=foes.filter(e=>ln(a)&&ln(e)===ln(a));
-    html+=`<div class="build"><div class="t"><b>${esc(fn(a))}</b><span class="mute">Contra los ${foes.length}${L.length?' · en carril, peso extra para '+L.map(fn).join(' y '):''}</span></div>`;
+    html+=`<div class="build"><div class="t"><b>${esc(fn(a))}</b><span class="mute">${!P.err&&P.carril.lane?'Carril contra '+L.map(fn).join(' y '):'Carril contra el equipo entero'} · media y final contra los ${foes.length}</span></div>`;
     if(P.err){html+=`<div class="warn err">No pude consultar a ${esc(fn(a))}: ${esc(P.err)}</div></div>`;return}
     const BP=buildPath(P,N,kits[i],soulBudget(curves[i]));
     html+=`<div class="cols3">`+PH.map(ph=>{let {avoid}=phaseLists(P[ph.k].res,N,kits[i],P[ph.k].wp);
-      return `<div class="cat"><div class="cn">${ph.name} · ${phSub(ph,BP)} · ≈${n100(BP[ph.k].bud)} almas</div><div class="minis">${byCost(BP[ph.k].items).map(e=>mini(e,e.from?'↑ '+esc(e.from.it.name):e.sell?'vende '+esc(e.sell.it.name):'')).join('')||'<span class="sub">Nada destaca: build del meta.</span>'}</div>${(avoid=avoid.filter(r=>!BP.ids.has(r.it.id))).length?`<div class="cn neg" style="margin-top:4px">Evita: ${avoid.slice(0,2).map(r=>esc(r.it.name)).join(', ')}</div>`:''}</div>`}).join('')+`</div></div>`;
+      return `<div class="cat"><div class="cn">${ph.name} · ${phSub(ph,BP)} · ≈${n100(BP[ph.k].bud)} almas</div><div class="minis">${BP[ph.k].items.map(e=>mini(e,`#${e.no} · min ${mm(e.t)}${e.from?' · mejora':''}${e.sold?` · <span class="neg">vender min ${mm(e.sold.t)}</span>`:e.to?` · se mejora min ${mm(e.to.t)}`:''}`)).join('')||'<span class="sub">Nada destaca: build del meta.</span>'}</div>${(avoid=avoid.filter(r=>!BP.ids.has(r.it.id))).length?`<div class="cn neg" style="margin-top:4px">Evita: ${avoid.slice(0,2).map(r=>esc(r.it.name)).join(', ')}</div>`:''}</div>`}).join('')+`</div></div>`;
   });
   return html+NOTE+'</div>';
 }
