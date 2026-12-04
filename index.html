@@ -99,7 +99,11 @@ a.guia{font-size:13px;font-weight:400;color:var(--acc);margin-left:8px;white-spa
 .fate.keep{background:color-mix(in srgb,var(--good) 16%,transparent);color:var(--good)}
 .fate.sell{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
 .fate.up{background:color-mix(in srgb,var(--fg) 9%,transparent);color:var(--fg)}
-@media (max-width:600px){.st{grid-template-columns:40px 32px minmax(0,1fr)}.st img{width:32px;height:32px}.st .fate{grid-column:2/-1;justify-self:start;text-align:left;min-width:0}.fate small{display:inline;max-width:none;margin:0 0 0 6px}}
+img.ico{vertical-align:middle;border-radius:4px;flex:none}
+.fate small.to{display:flex;align-items:center;gap:6px;text-align:left;max-width:22ch;margin-top:4px}
+.st .fate img.ico{width:26px;height:26px}
+.it .m img.ico{width:20px;height:20px;margin-right:4px}
+@media (max-width:600px){.st{grid-template-columns:40px 32px minmax(0,1fr)}.st img{width:32px;height:32px}.st .fate{grid-column:2/-1;justify-self:start;text-align:left;min-width:0}.fate small{display:inline;max-width:none;margin:0 0 0 6px}.fate small.to{display:inline-flex;vertical-align:middle;margin-top:0;max-width:none}.st .fate img.ico{width:22px;height:22px}}
 .who{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;margin-left:6px}.who img{width:22px;height:22px;border-radius:50%}
 @media (max-width:900px){.cols3{grid-template-columns:1fr}}
 .tip{position:fixed;pointer-events:none;background:var(--surface);color:var(--fg);box-shadow:var(--shadow);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.5;z-index:20;display:none;max-width:280px}
@@ -579,10 +583,10 @@ function sellSection(its,N,name){
   const P=x=>Math.round(x*100)+' %';
   let h=`<div class="sub" style="margin-bottom:8px">Las ranuras se llenan a media partida y hay que hacer hueco. Esto es lo que venden los jugadores de ${esc(name)} y en qué minuto, de lo primero a lo último. «Hacia ese minuto compran» es lo que más se compra en ese mismo momento: suele ser lo que ocupa el hueco, no una regla fija.</div>`;
   h+=sold.length?'<div class="items">'+sold.map(x=>{const sw=swap(x);
-    return itemCard(x.it,{big:'min '+x.sell,cls:'',sub:`<div class="m">${P(x.rate)} lo venden · lo compran hacia el min ${x.buy}</div>${sw.length?`<div class="m">Hacia ese minuto compran: <b>${sw.map(i=>esc(i.name)).join('</b>, <b>')}</b></div>`:''}`},`<span class="tag">${x.sell<25?'MEDIA':'FINAL'}</span>`)}).join('')+'</div>'
+    return itemCard(x.it,{big:'min '+x.sell,cls:'',sub:`<div class="m">${P(x.rate)} lo venden · lo compran hacia el min ${x.buy}</div>${sw.length?`<div class="m">Hacia ese minuto compran: ${sw.map(i=>`${ico(i)}<b>${esc(i.name)}</b>`).join(', ')}</div>`:''}`},`<span class="tag">${x.sell<25?'MEDIA':'FINAL'}</span>`)}).join('')+'</div>'
     :'<div class="sub">Con estos filtros casi nadie vende nada con este héroe: aguanta lo que tengas.</div>';
   if(up.length) h+=`<div class="sub" style="margin:12px 0 6px"><b>Esto no se vende: se mejora</b> · al subirlo de nivel el objeto pequeño desaparece y no pierdes almas</div><div class="row">`+
-    up.map(x=>`<span class="mi ${x.it.slot||''}"><img src="${x.it.img}" alt="" loading="lazy">${esc(x.it.name)} → <b>${esc(x.to.name)}</b> <span class="mute">min ${x.sell}</span></span>`).join('')+'</div>';
+    up.map(x=>`<span class="mi ${x.it.slot||''}"><img src="${x.it.img}" alt="" loading="lazy">${esc(x.it.name)} → ${ico(x.to)}<b>${esc(x.to.name)}</b> <span class="mute">min ${x.sell}</span></span>`).join('')+'</div>';
   return h;
 }
 
@@ -754,8 +758,9 @@ function buildPath(P,N,KP,BG){
 const n100=v=>nf(Math.round(v/100)*100), mm=t=>Math.max(1,Math.round(t/60));
 const phSub=(ph,BP)=>ph.k==='final'?`min 25-${Math.round(BP.end/60)}`:ph.sub;
 // Qué pasa luego con cada compra: se queda hasta el final, se mejora (el componente desaparece) o se vende para hacer hueco.
-const fate=e=>e.to?`<span class="fate up">SE MEJORA · min ${mm(e.to.t)}<small>a ${esc(e.to.it.name)} (#${e.to.no})</small></span>`:
-  e.sold?`<span class="fate sell">VÉNDELA · min ${mm(e.sold.t)}<small>para ${esc(e.sold.it.name)} (#${e.sold.no})</small></span>`:
+const ico=it=>it&&it.img?`<img class="ico" src="${it.img}" alt="" loading="lazy">`:''; // icono del objeto que compras a continuación
+const fate=e=>e.to?`<span class="fate up">SE MEJORA · min ${mm(e.to.t)}<small class="to">${ico(e.to.it)}<span>a ${esc(e.to.it.name)} (#${e.to.no})</span></small></span>`:
+  e.sold?`<span class="fate sell">VÉNDELA · min ${mm(e.sold.t)}<small class="to">${ico(e.sold.it)}<span>para ${esc(e.sold.it.name)} (#${e.sold.no})</span></small></span>`:
   `<span class="fate keep">SE QUEDA<small>hasta el final</small></span>`;
 function stepRow(e){
   const how=e.from?`mejora de ${esc(e.from.it.name)} (#${e.from.no}) · pagas ${nf(e.cost)}`:
