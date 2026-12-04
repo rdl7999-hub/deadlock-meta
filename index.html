@@ -237,11 +237,11 @@ async function init(){
   try{
     const [heroes,items,patches]=await Promise.all([
       get('/v1/assets/heroes?language=english&only_active=true'),
-      get('/v1/assets/items/by-type/upgrade?language=spanish'),
+      get('/v1/assets/items/by-type/upgrade?language=english'),
       get('/v2/patches').catch(()=>[])
     ]);
     HEROES=heroes.filter(h=>h.player_selectable!==false&&!h.disabled).map(h=>({id:h.id,name:clean(h.name),img:h.images.icon_image_small_webp||h.images.icon_image_small,sig:['signature1','signature2','signature3','signature4'].map(k=>h.items&&h.items[k]).filter(Boolean)}))
-      .sort((a,b)=>a.name.localeCompare(b.name,'en')); // héroes con su nombre en inglés, por orden alfabético; los objetos siguen en español
+      .sort((a,b)=>a.name.localeCompare(b.name,'en')); // héroes con su nombre en inglés, por orden alfabético; los objetos también en inglés (solo el nombre; el resto de la página sigue en español)
     HEROES.forEach(h=>HMAP[h.id]=h);
     items.forEach(i=>IMAP[i.id]={id:i.id,name:clean(i.name),slot:i.item_slot_type,tier:i.item_tier,cost:i.cost,img:i.shop_image_webp||i.shop_image||i.image_webp,active:i.is_active_item,cats:cats(i),sus:sus(i),kit:kitOf(i)});
     {const CN={};items.forEach(i=>CN[i.class_name]=i.id);items.forEach(i=>(i.component_items||[]).forEach(c=>{const x=IMAP[CN[c]];if(x)(x.ups||(x.ups=[])).push(i.id)}));}
