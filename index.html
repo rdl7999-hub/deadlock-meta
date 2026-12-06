@@ -208,7 +208,7 @@ async function get(path){
   return p;
 }
 
-const S={tab:store.get('tab','build'),hero:store.get('hero',null),foes:new Set(store.get('foes',[])),allies:new Set(store.get('allies',[])),tags:store.get('tags',{}),mode:store.get('mode','jug'),side:'foe',badge:store.get('badge','80'),since:null,fph:store.get('fph','media'),flane:store.get('flane',1),acc:store.get('acc',null)};
+const S={tab:store.get('tab','build'),hero:store.get('hero',null),foes:new Set(store.get('foes',[])),allies:new Set(store.get('allies',[])),tags:store.get('tags',{}),mode:store.get('mode','jug'),side:'foe',badge:store.get('badge','80'),since:null,fph:store.get('fph','media'),flane:store.get('flane',1),acc:store.get('acc',null),bbFast:store.get('bbfast',false)};
 let HEROES=[],HMAP={},IMAP={},PATCHES=[];
 
 function filt(){
@@ -288,21 +288,23 @@ function buildSince(){
 }
 
 function drawHeroes(){
-  const c=S.tab==='counter', co=c&&S.mode==='coach';
+  const bb=S.tab==='bebop', c=S.tab==='counter', co=c&&S.mode==='coach';
   $('#modeBar').innerHTML=c?`<button class="tb${co?'':' on'}" data-mode="jug">Modo jugador</button><button class="tb${co?' on':''}" data-mode="coach">Modo coach · los 6 contra los 6</button>`:'';
   document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{S.mode=b.dataset.mode;save();draw()});
   if(co){
     $('#pickTitle').textContent='Los dos equipos';
     $('#pickHelp').textContent='Elige a qué equipo añades y toca héroes (hasta 6 por equipo). Dorado = el tuyo, rojo = el suyo.';
   } else {
-    $('#pickTitle').textContent=c?(S.hero?'Su equipo':'Tu héroe'):'Tu héroe';
-    $('#pickHelp').textContent=c?(S.hero?`Juegas ${HMAP[S.hero].name} (borde dorado). Toca hasta 6 rivales; para cambiar tu héroe, usa el botón de abajo.`:'Primero elige con quién juegas.'):(S.tab==='farm'?'Elige héroe: verás a qué ritmo farmean los mejores, de dónde sacan las almas, dónde muere y una ruta de campamentos segura.':'Elige héroe y verás su build del meta desde el último parche.');
+    $('#pickTitle').textContent=bb?'Contra quién juegas':c?(S.hero?'Su equipo':'Tu héroe'):'Tu héroe';
+    $('#pickHelp').textContent=bb?'Eres Bebop (borde dorado). Toca a tus rivales (hasta 6) y marca qué te hace cada uno: los huecos de defensa de la build cambian para ellos y la bomba se queda igual.':c?(S.hero?`Juegas ${HMAP[S.hero].name} (borde dorado). Toca hasta 6 rivales; para cambiar tu héroe, usa el botón de abajo.`:'Primero elige con quién juegas.'):(S.tab==='farm'?'Elige héroe: verás a qué ritmo farmean los mejores, de dónde sacan las almas, dónde muere y una ruta de campamentos segura.':'Elige héroe y verás su build del meta desde el último parche.');
   }
   $('#heroes').innerHTML=HEROES.map(h=>{
     let cls='h';
     if(co){
       if(S.allies.has(h.id))cls+=' me'; if(S.foes.has(h.id))cls+=' foe';
       if((S.side==='ally'?S.allies:S.foes).size>=6&&!S.allies.has(h.id)&&!S.foes.has(h.id))cls+=' dim';
+    } else if(bb){
+      if(h.id===BEBOP)cls+=' me'; else if(S.foes.has(h.id))cls+=' foe'; else if(S.foes.size>=6)cls+=' dim';
     } else {
       if(h.id===S.hero)cls+=' me'; if(c&&S.foes.has(h.id))cls+=' foe';
       if(c&&S.hero&&h.id!==S.hero&&!S.foes.has(h.id)&&S.foes.size>=6)cls+=' dim';
@@ -314,6 +316,9 @@ function drawHeroes(){
     f.innerHTML=`<span class="sub">Añadiendo a:</span><button class="tb${S.side==='ally'?' on':''}" data-side="ally">Mi equipo (${S.allies.size}/6)</button><button class="tb${S.side==='foe'?' on':''}" data-side="foe">Su equipo (${S.foes.size}/6)</button>`+(S.allies.size||S.foes.size?' <button id="clr">Vaciar equipos</button>':'');
     f.querySelectorAll('[data-side]').forEach(b=>b.onclick=()=>{S.side=b.dataset.side;drawHeroes()});
     if($('#clr')) $('#clr').onclick=()=>{S.allies.clear();S.foes.clear();save();draw()};
+  } else if(bb){
+    f.innerHTML=S.foes.size?'<button id="clr">Quitar rivales</button>':'';
+    if($('#clr')) $('#clr').onclick=()=>{S.foes.clear();save();draw()};
   } else if(c&&S.hero){
     f.innerHTML=`<button id="chg">Cambiar mi héroe</button>`+(S.foes.size?` <button id="clr">Quitar rivales</button>`:'');
     $('#chg').onclick=()=>{S.hero=null;save();draw()};
@@ -322,17 +327,18 @@ function drawHeroes(){
   drawTags();
 }
 function drawTags(){
-  const el=$('#tags'), co=S.mode==='coach';
-  if(S.tab!=='counter'||(!co&&!S.hero)||(!S.foes.size&&!(co&&S.allies.size))){el.innerHTML='';return}
+  const el=$('#tags'), bb=S.tab==='bebop', co=!bb&&S.mode==='coach';
+  if(!bb&&(S.tab!=='counter'||(!co&&!S.hero)||(!S.foes.size&&!(co&&S.allies.size)))){el.innerHTML='';return}
   const T=id=>S.tags[id]||{};
   const lane=id=>`<select data-ln="${id}">${['sin carril','carril 1','carril 2','carril 3','carril 4'].map((x,i)=>`<option value="${i}"${(T(id).ln||0)===i?' selected':''}>${x}</option>`).join('')}</select>`;
   const head=id=>`<span class="chip"><img src="${HMAP[id].img}" alt="">${esc(HMAP[id].name)}</span>`;
   const btn=(id,k,txt,on,cls='')=>`<button class="tb ${cls}${on?' on':''}" data-id="${id}" data-k="${k}">${txt}</button>`;
-  const foeRow=id=>{const t=T(id);return `<div class="tg">${head(id)}${co?lane(id):btn(id,'mine','En mi carril',t.mine)}${btn(id,'fed','Va fed',t.fed,'fd')}<span class="sep"></span>${TH.map(x=>btn(id,'th:'+x.k,x.short,(t.th||[]).includes(x.k),'th')).join('')}</div>`};
-  let h='';
+  const foeRow=id=>{const t=T(id);return `<div class="tg">${head(id)}${co?lane(id):bb?'':btn(id,'mine','En mi carril',t.mine)}${btn(id,'fed','Va fed',t.fed,'fd')}<span class="sep"></span>${TH.filter(x=>!bb||x.k!=='escapa').map(x=>btn(id,'th:'+x.k,x.short,(t.th||[]).includes(x.k),'th')).join('')}</div>`};
+  let h=bb?`<div class="row" style="margin-top:10px"><button class="tb fd${S.bbFast?' on':''}" id="bbfast">Me matan rápido</button><span class="sub">La defensa entra antes en el orden (también si marcas a alguien «Va fed»); la bomba llega algo más tarde y abajo ves cuánto.</span></div>`:'';
   if(co&&S.allies.size) h+=`<h3>Mi equipo · carriles</h3>`+[...S.allies].map(id=>`<div class="tg">${head(id)}${lane(id)}</div>`).join('');
-  if(S.foes.size) h+=`<h3>Su equipo · qué está pasando</h3><div class="sub">${co?'Pon el mismo número de carril a los que se enfrentan en la misma línea.':'Marca a tus rivales de línea (hasta 2).'} «Va fed» y lo que hace cada uno se puede cambiar a mitad de partida: la lista se recoloca sola.</div>`+[...S.foes].map(foeRow).join('');
+  if(S.foes.size) h+=`<h3>Su equipo · qué está pasando</h3><div class="sub">${bb?'«Balas», «Espíritu», «Melee» y «Controles» cambian los huecos de defensa; «Se cura» adelanta Spirit Burn; «Va fed» cuenta doble.':co?'Pon el mismo número de carril a los que se enfrentan en la misma línea.':'Marca a tus rivales de línea (hasta 2).'} «Va fed» y lo que hace cada uno se puede cambiar a mitad de partida: ${bb?'la build':'la lista'} se recoloca sola.</div>`+[...S.foes].map(foeRow).join('');
   el.innerHTML=h;
+  if($('#bbfast')) $('#bbfast').onclick=()=>{S.bbFast=!S.bbFast;store.set('bbfast',S.bbFast);drawTags();run()};
   el.querySelectorAll('button[data-k]').forEach(b=>b.onclick=()=>{
     const id=+b.dataset.id,k=b.dataset.k,t=S.tags[id]||(S.tags[id]={});
     if(k==='mine'){if(!t.mine&&[...S.foes].filter(e=>S.tags[e]?.mine).length>=2)return;t.mine=!t.mine}
@@ -343,7 +349,10 @@ function drawTags(){
   el.querySelectorAll('select[data-ln]').forEach(s=>s.onchange=()=>{(S.tags[+s.dataset.ln]||(S.tags[+s.dataset.ln]={})).ln=+s.value;save();run()});
 }
 function pickHero(id){
-  if(S.tab==='counter'&&S.mode==='coach'){
+  if(S.tab==='bebop'){
+    if(id===BEBOP) return;
+    if(S.foes.has(id)) S.foes.delete(id); else if(S.foes.size<6) S.foes.add(id); else return;
+  } else if(S.tab==='counter'&&S.mode==='coach'){
     const mine=S.side==='ally'?S.allies:S.foes, other=S.side==='ally'?S.foes:S.allies;
     if(mine.has(id)) mine.delete(id); else {if(mine.size>=6) return; other.delete(id); mine.add(id)}
   } else if(S.tab==='counter'&&S.hero){
@@ -362,9 +371,8 @@ function loadHash(){const t=location.hash.match(/[#&]t=(build|counter|farm|bebop
   const m=location.hash.match(/p=([\w-]+)/);if(!m)return;
   try{const o=JSON.parse(b64d(m[1]));S.tab='counter';S.mode=o.m==='coach'?'coach':'jug';S.hero=o.h??null;S.allies=new Set(o.a||[]);S.foes=new Set(o.f||[]);S.tags=o.t||{};if(o.b!=null)S.badge=String(o.b)}catch(e){}}
 function draw(){
-  if(S.mode!=='coach'&&S.hero) S.foes.delete(S.hero);
+  if(S.tab==='bebop') S.foes.delete(BEBOP); else if(S.mode!=='coach'&&S.hero) S.foes.delete(S.hero);
   document.querySelectorAll('nav.tabs a[data-tab]').forEach(b=>b.dataset.tab===S.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
-  $('#pick').style.display=S.tab==='bebop'?'none':'';
   drawHeroes(); run();
 }
 let runId=0;
@@ -1000,16 +1008,23 @@ const BB=[
   ['Witchmail','Más espíritu y resistencia de espíritu para el final.']];
 const BB_DMG=new Set(['Spirit Snatch','Echo Shard','Mystic Reverb','Boundless Spirit','Spirit Burn','Witchmail']);
 const BB_NO=['Mystic Burst','Extra Spirit','Mystic Expansion','Compress Cooldown'];
+// Huecos de defensa: lo único que cambia según los rivales. La bomba no se toca.
+const BB_D1='Spirit Resilience', BB_D2='Witchmail', BB_DEF=['balas','esp','melee','ctrl'];
 // Valor de una propiedad de la API y cuánto sube por punto de espíritu.
 const bpv=(o,k)=>{const p=o&&o.properties&&o.properties[k];if(!p)return {v:0,s:0};const sf=p.scale_function||{};return {v:parseFloat(p.value)||0,s:sf.specific_stat_scale_type==='ETechPower'?(+sf.stat_scale||0):0}};
 async function bebopTab(){
   const f=filt();
-  const [heroes,raw,abil,curve,WP]=await Promise.all([
+  // Rivales marcados arriba (los mismos que en «Contra su equipo»). Peso de cada amenaza = rivales que la hacen, fed doble.
+  const foes=[...S.foes].filter(e=>e!==BEBOP&&HMAP[e]), N=needs(), fedF=foes.filter(e=>S.tags[e]?.fed);
+  const wt={};BB_DEF.forEach(k=>{if(N[k])wt[k]=N[k].reduce((a,e)=>a+(S.tags[e]?.fed?2:1),0)});
+  const thr=Object.keys(wt).sort((a,b)=>wt[b]-wt[a]||BB_DEF.indexOf(a)-BB_DEF.indexOf(b)), fast=!!S.bbFast||fedF.length>0;
+  const [heroes,raw,abil,curve,WP,P]=await Promise.all([
     get('/v1/assets/heroes?language=english&only_active=true'),
     get('/v1/assets/items/by-type/upgrade?language=english'),
     get(`/v1/assets/items/by-hero-id/${BEBOP}?language=spanish`),
     get(`/v1/analytics/player-performance-curve?resolution=0&hero_ids=${BEBOP}&${f}`),
-    wpa('todo').catch(()=>null)
+    wpa('todo').catch(()=>null),
+    thr.length?plan(BEBOP,[]).catch(()=>null):null
   ]);
   const HB=heroes.find(h=>h.id===BEBOP), bomb=abil.find(a=>a.class_name==='citadel_ability_sticky_bomb'), upc=abil.find(a=>a.class_name==='citadel_ability_uppercut');
   if(!HB||!bomb) return `<div class="warn err">La API ya no trae a Bebop o su bomba: puede que un parche los haya cambiado.</div>`;
@@ -1030,20 +1045,50 @@ async function bebopTab(){
   // Rival medio: vida base de los héroes jugables y lo que sube por nivel, a tu mismo nivel y sin objetos de vida.
   const PL=heroes.filter(h=>h.player_selectable!==false&&!h.disabled&&h.starting_stats&&h.starting_stats.max_health);
   const avg=a=>a.reduce((x,y)=>x+y,0)/(a.length||1);
-  const BH=avg(PL.map(h=>+h.starting_stats.max_health.value||0)), LH=avg(PL.map(h=>(h.standard_level_up_upgrades||{}).MODIFIER_VALUE_BASE_HEALTH_FROM_LEVEL||0));
+  const PF=PL.filter(h=>foes.includes(h.id)), HP=PF.length?PF:PL; // con rivales marcados, su vida media; si no, la de todos
+  const BH=avg(HP.map(h=>+h.starting_stats.max_health.value||0)), LH=avg(HP.map(h=>(h.standard_level_up_upgrades||{}).MODIFIER_VALUE_BASE_HEALTH_FROM_LEVEL||0));
+
+  // Huecos de defensa a medida. Solo cambian Spirit Resilience (media) y Witchmail (final). La amenaza que más pesa elige la
+  // primera; la segunda responde a la siguiente, o a la misma si la hacen dos o más (o uno fed). Si no, se queda Witchmail,
+  // que además da espíritu a la bomba y ya es resistencia de espíritu. Solo objetos de vitalidad: los de arma o espíritu que
+  // «frenan su cadencia» no te protegen. Dentro de cada amenaza manda lo que suma con Bebop contra estos rivales en esa fase
+  // más lo que el juego premia ahora (como en «Contra su equipo»); lo que resta seguro queda fuera. Sin datos, no se cambia.
+  const CORE=new Set(BB.map(x=>x[0]).filter(n=>n!==BB_D1&&n!==BB_D2));
+  const pickDef=(k,ph,lo,hi,d1)=>{const p=P&&P[ph], res=p?p.res:{}, wx=p&&p.wp||{};
+    return raw.filter(r=>{const it=IMAP[r.id];if(!it||it.slot!=='vitality'||!(it.cats||[]).includes(k)||r.disabled===true||r.shopable===false)return false;
+        if(it.cost<lo||it.cost>hi||CORE.has(it.name))return false;
+        return !d1||(r.id!==d1.it.id&&!(d1.k!==k&&(r.component_items||[]).includes(RAW[d1.it.id].class_name)))})
+      .map(r=>{const s=res[r.id], w=wx[r.id];return {it:IMAP[r.id],k,s,w,pri:(s?s.score:0)+(w?Math.max(-0.03,Math.min(0.03,w.wpa/200)):0)}})
+      .filter(x=>(x.s||x.w)&&!(x.w&&x.w.grade==='clearly_worse')).sort((a,b)=>b.pri-a.pri)[0]||null};
+  const k1=thr[0]||null, d1=k1?pickDef(k1,'media',800,3200,null):null;
+  const k2=thr[1]||(k1&&k1!=='esp'&&wt[k1]>=2?k1:null), d2=k2&&k2!=='esp'?pickDef(k2,'final',3200,6400,d1):null;
+  const n1=d1?d1.it.name:BB_D1, n2=d2?d2.it.name:BB_D2;
+  const who=k=>N[k].map(e=>esc(fn(e))+(S.tags[e]?.fed?' (fed)':'')).join(', ');
+  const dWhy=(d,was)=>`${thTags([d.k])} Contra ${who(d.k)}: ${TH.find(x=>x.k===d.k).need}.`+(d.it.name!==was?` Va en vez de ${esc(was)}.`:'')+
+    (d.s?` Con Bebop contra estos rivales: <span class="${d.s.score>=0?'pos':'neg'}">${sgn(d.s.score)}</span>.`:'');
+  const order=BB.map(([n,w])=>[n,w]), at=n=>order.findIndex(x=>x[0]===n);
+  if(d1) order[at(BB_D1)]=[n1,dWhy(d1,BB_D1)];
+  if(d2) order[at(BB_D2)]=[n2,dWhy(d2,BB_D2)];
+  else if(N.esp) order[at(BB_D2)][1]+=` ${thTags(['esp'])} También contra ${who('esp')}.`;
+  const mv=(n,after)=>{const [x]=order.splice(at(n),1);order.splice(at(after)+1,0,x)};
+  if(N.cura){mv('Spirit Burn','Mystic Reverb');order[at('Spirit Burn')][1]+=` ${thTags(['cura'])} Antes que Boundless Spirit: le corta la curación a ${who('cura')}.`}
+  if(fast){mv(n1,'Fortitude');mv(n2,'Echo Shard')}
 
   // Orden de compra. Un componente que llevas abarata su mejora y no gasta hueco. Huecos: 9 seguros (más 1 por Walker que
   // tire tu equipo); con los 9 llenos se vende el más barato (te devuelven la mitad), como en el resto de la página.
-  const SL=9;let paid=0,back=0,own=[];const steps=[];
-  BB.forEach(([n,why])=>{
-    const r=BYN[n], it=IT(r), comps=(r.component_items||[]).map(c=>CN[c]&&CN[c].id);
-    const from=own.find(o=>comps.includes(o.id));let sell=null;
-    if(from) own=own.filter(o=>o!==from);
-    else if(own.length>=SL){sell=own.reduce((a,b)=>b.cost<a.cost?b:a);own=own.filter(o=>o!==sell);back+=sell.cost/2}
-    const pay=it.cost-(from?from.cost:0);paid+=pay;own=own.concat([it]);
-    steps.push({n,why,it,pay,from,sell,m:when(paid-back),own});
-  });
-  const ownAt=m=>{let o=[];steps.forEach(x=>{if(x.m<=m+1e-6)o=x.own});return o};
+  // sim() se usa dos veces: con tus rivales y con la build sin cambios, para decir cuánto le cuesta la defensa a la bomba.
+  const SL=9;
+  const sim=ord=>{let paid=0,back=0,own=[];const steps=[];
+    ord.forEach(([n,why])=>{
+      const r=BYN[n], it=IT(r), comps=(r.component_items||[]).map(c=>CN[c]&&CN[c].id);
+      const from=own.find(o=>comps.includes(o.id));let sell=null;
+      if(from) own=own.filter(o=>o!==from);
+      else if(own.length>=SL){sell=own.reduce((a,b)=>b.cost<a.cost?b:a);own=own.filter(o=>o!==sell);back+=sell.cost/2}
+      const pay=it.cost-(from?from.cost:0);paid+=pay;own=own.concat([it]);
+      steps.push({n,why,it,pay,from,sell,m:when(paid-back),own});
+    });
+    return {steps,oa:m=>{let o=[];steps.forEach(x=>{if(x.m<=m+1e-6)o=x.own});return o}}};
+  const SIM=sim(order), steps=SIM.steps, BASE=d1||d2||N.cura||fast?sim(BB):null;
 
   // Daño. Supuestos: aciertas 1 bomba por minuto desde el 4 y la mitad de tus bajas+asistencias caen en los segundos tras
   // una bomba (las que suman acumulados). Pasado el tope de golpes o de bajas, cada uno cuenta la mitad.
@@ -1052,8 +1097,8 @@ async function bebopTab(){
   const U=(bomb.upgrades||[]).map(u=>u.property_upgrades||[]), ub=(i,k)=>parseFloat(((U[i]||[]).find(u=>u.name===k)||{}).bonus)||0;
   const t2=ub(1,'Damage'), T2P=6; // mejoras de 1, 2 y 5 puntos: con la 1 de la bomba entre las 4 primeras y su 2 antes que ninguna otra 2, a los 6 puntos la tienes
   const dim=(x,c)=>Math.min(x,c)+Math.max(0,x-c)/2;
-  function calc(m){
-    const o=ownAt(m), R=o.map(x=>RAW[x.id]), L=lvAt(m), has=n=>R.find(r=>clean(r.name)===n);
+  function calc(m,oa=SIM.oa){
+    const o=oa(m), R=o.map(x=>RAW[x.id]), L=lvAt(m), has=n=>R.find(r=>clean(r.name)===n);
     let flat=0,pc=0,red=0;R.forEach(r=>{flat+=bpv(r,'TechPower').v+bpv(r,'TechPowerGain').v;pc+=bpv(r,'TechPowerPercent').v;red=Math.min(red,bpv(r,'TechArmorDamageReduction').v)});
     const sp=(L.std*spL+spBonus(o.filter(x=>x.slot==='spirit').reduce((a,x)=>a+x.cost,0))+flat)*(1+pc/100);
     const hits=Math.max(0,m-4), k=0.5*ka(m), st=dim(hits,capH)*(hit.v+hit.s*sp)+dim(k,capK)*(kil.v+kil.s*sp);
@@ -1065,6 +1110,8 @@ async function bebopTab(){
     const amp=-red/100, hp=BH+LH*L.std;
     return {sp,st,one:one*(1+amp),combo:d*(1+amp),hp,p0:d*(1+amp)/hp,p30:d*(1-0.30+amp)/hp,lv:L.lv};
   }
+  const kmin=(oa,key)=>{for(let m=4;m<=endM;m+=0.25)if(calc(m,oa)[key]>=1)return m;return null}; // primer minuto en que el combo mata
+  const vs=PF.length?`de tus rivales (${PF.length===1?esc(fn(PF[0].id)):`media de los ${PF.length}`})`:'de un rival medio';
 
   const W=(WP&&WP[BEBOP])||{};
   const wcell=id=>{const r=W[id];return r?`<span class="${r.wpa>=0?'pos':'neg'}">${pp(r.wpa)}</span> <span class="mute">${GR[r.grade]}</span>`:'<span class="mute">—</span>'};
@@ -1074,6 +1121,23 @@ async function bebopTab(){
   if(B.est) html+=`<div class="warn">Casi no hay partidas de Bebop con estos filtros: los minutos son una estimación. Baja el rango o amplía las fechas.</div>`;
   const bad=steps.filter(x=>W[x.it.id]&&W[x.it.id].grade==='clearly_worse');
   if(bad.length) html+=`<div class="warn err">Ahora restan con seguridad: ${bad.map(x=>ico(x.it)+esc(x.n)).join(', ')}. Algún parche lo ha cambiado: toca revisar la build.</div>`;
+
+  // Contra estos rivales: qué cambia y lo que le cuesta a la bomba.
+  {const L=[], ms=n=>{const x=steps.find(s=>s.n===n);return x?` (min ${mm(x.m)})`:''}, T=k=>TH.find(x=>x.k===k).name.toLowerCase();
+    if(!foes.length) L.push('Marca arriba contra quién juegas y qué te hace cada uno: los huecos de defensa (Spirit Resilience y Witchmail) cambian para ellos y la bomba se queda igual.');
+    else if(!thr.length) L.push('No has marcado qué te hacen: la defensa sigue siendo Spirit Resilience y Witchmail. Marca «Balas», «Espíritu», «Melee» o «Controles» en cada rival para cambiarla.');
+    if(k1) L.push(d1?`${ico(d1.it)}<b>${esc(n1)}</b>${n1===BB_D1?' se queda':` en vez de ${BB_D1}`}${ms(n1)}: ${T(k1)} (${who(k1)}).`:`Sin datos de Bebop contra «${T(k1)}»: se queda ${BB_D1}.`);
+    if(d2) L.push(`${ico(d2.it)}<b>${esc(n2)}</b> en vez de ${BB_D2}${ms(n2)}: ${T(k2)} (${who(k2)}). ${BB_D2} daba espíritu a la bomba: el combo pega algo menos.`);
+    else if(k2&&k2!=='esp') L.push(`Sin datos de Bebop contra «${T(k2)}» para el final: se queda ${BB_D2}.`);
+    else if(thr.length) L.push(`<b>${BB_D2}</b> se queda${ms(BB_D2)}: resistencia de espíritu${N.esp?` contra ${who('esp')}`:''} y espíritu para la bomba.`);
+    {const cov=new Set([d1&&k1,d2&&k2,(!d1||!d2)&&'esp']), left=thr.filter(k=>!cov.has(k));
+      if(left.length) L.push(`Sin hueco para ${left.map(k=>{const c=order.find(([n])=>BYN[n]&&(IMAP[BYN[n].id]?.cats||[]).includes(k));return `«${T(k)}» (${who(k)})${c?`, aunque algo lo frena ${esc(c[0])}`:''}`}).join(' ni ')}: con 9 huecos no cabe sin quitarle algo a la bomba.`)}
+    if(N.cura) L.push(`<b>Spirit Burn</b> antes que Boundless Spirit${ms('Spirit Burn')}: le corta la curación a ${who('cura')}.`);
+    if(fast) L.push(`${S.bbFast?'Te matan rápido':`Va fed ${fedF.map(e=>esc(fn(e))).join(' y ')}`}: <b>${esc(n1)}</b> justo después de Fortitude y <b>${esc(n2)}</b> justo después de Echo Shard, antes de seguir con la bomba.`);
+    if(BASE){const rk=x=>x==null?null:Math.round(x), ka0=rk(kmin(SIM.oa,'p0')), kb0=rk(kmin(BASE.oa,'p0')), E=Math.round(endM);
+      if(ka0!=null||kb0!=null) L.push(ka0===kb0?`A la bomba no le cuesta nada: el combo sigue matando desde el min ${ka0}.`:
+        `El combo mata ${ka0!=null?`desde el min ${ka0}`:`después del min ${E}`}; con la build sin cambios, ${kb0!=null?`desde el ${kb0}`:`después del ${E}`}.`)}
+    html+=`<h3>Contra estos rivales</h3>`+L.map(x=>`<div class="sub" style="margin-bottom:4px">${x}</div>`).join('');}
 
   // Habilidades
   let pts=0,l6=null;for(const l of LV){if((l.bonus_currencies||[]).includes('EAbilityPoints')&&++pts===T2P){l6=l;break}}
@@ -1091,11 +1155,11 @@ async function bebopTab(){
   // Daño del combo
   const pm=steps.filter(x=>BB_DMG.has(x.n)&&x.m<=endM).map(x=>({m:x.m,x}));
   const rows=pm.concat([10,15,20,25,30,35,40].filter(t=>t<=endM&&!pm.some(p=>Math.abs(p.m-t)<1.5)).map(m=>({m}))).sort((a,b)=>a.m-b.m).map(r=>({...r,...calc(r.m)}));
-  const k0=rows.find(r=>r.p0>=1), k30=rows.find(r=>r.p30>=1), last=rows[rows.length-1];
+  const k0=kmin(SIM.oa,'p0'), k30=kmin(SIM.oa,'p30'), last=rows[rows.length-1];
   const pc=x=>Math.round(x*100)+' %';
-  html+=`<h3>Cuánto quita el combo</h3><div class="sub" style="margin-bottom:6px">Combo = bomba (dos con Echo Shard) + lo que repite Mystic Reverb + Spirit Burn + el golpe de Spirit Snatch, contra la vida base de un rival medio a tu nivel, sin objetos de vida. `+
-    (k0?`<b class="pos">Desde el min ${Math.round(k0.m)} lo mata</b>`:`Con lo que llega a comprarse, se queda en el <b>${last?pc(last.p0):'—'}</b> de su vida`)+
-    (k30?`; si lleva un 30 % de resistencia de espíritu, desde el min ${Math.round(k30.m)}.`:last?`; con un 30 % de resistencia de espíritu, el ${pc(last.p30)}.`:'.')+`</div>
+  html+=`<h3>Cuánto quita el combo</h3><div class="sub" style="margin-bottom:6px">Combo = bomba (dos con Echo Shard) + lo que repite Mystic Reverb + Spirit Burn + el golpe de Spirit Snatch, contra la vida base ${vs} a tu nivel, sin objetos de vida. `+
+    (k0!=null?`<b class="pos">Desde el min ${Math.round(k0)} lo mata</b>`:`Con lo que llega a comprarse, se queda en el <b>${last?pc(last.p0):'—'}</b> de su vida`)+
+    (k30!=null?`; si lleva un 30 % de resistencia de espíritu, desde el min ${Math.round(k30)}.`:last?`; con un 30 % de resistencia de espíritu, el ${pc(last.p30)}.`:'.')+`</div>
     <div class="ntw"><table class="nt"><tr><th>Min</th><th>Espíritu</th><th>Acum.</th><th>1 bomba</th><th>Combo</th><th>Su vida</th><th>% quita</th><th>Con 30 % res.</th></tr>`+
     rows.map(r=>`<tr><td>${Math.round(r.m)} ${r.x?ico(r.x.it):''}</td><td>${nf(r.sp)}</td><td>+${nf(r.st)} %</td><td>${nf(r.one)}</td><td>${nf(r.combo)}</td><td>${nf(r.hp)}</td><td>${r.p0>=1?`<b class="pos">${pc(r.p0)}</b>`:pc(r.p0)}</td><td>${r.p30>=1?`<b class="pos">${pc(r.p30)}</b>`:pc(r.p30)}</td></tr>`).join('')+`</table></div>
     <div class="sub" style="margin-top:6px">Supuestos: aciertas una bomba por minuto desde el min 4 y la mitad de tus bajas y asistencias llegan justo después de una bomba (las dos cosas le suben los acumulados). Tu nivel y tus bajas son los de un Bebop medio con estos filtros. Si el rival compra vida o resistencias, quita menos.</div>`;
