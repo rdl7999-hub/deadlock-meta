@@ -103,6 +103,8 @@ img.ico{vertical-align:middle;border-radius:4px;flex:none}
 .fate small.to{display:flex;align-items:center;gap:6px;text-align:left;max-width:22ch;margin-top:4px}
 .st .fate img.ico{width:26px;height:26px}
 .it .m img.ico{width:20px;height:20px;margin-right:4px}
+.bb img.ico{width:22px;height:22px;margin-right:4px}.bb h2 img.ico{width:34px;height:34px}
+@media (max-width:600px){.bb table.nt{font-size:11px}.bb table.nt th,.bb table.nt td{padding:4px 3px}}
 @media (max-width:600px){.st{grid-template-columns:40px 32px minmax(0,1fr)}.st img{width:32px;height:32px}.st .fate{grid-column:2/-1;justify-self:start;text-align:left;min-width:0}.fate small{display:inline;max-width:none;margin:0 0 0 6px}.fate small.to{display:inline-flex;vertical-align:middle;margin-top:0;max-width:none}.st .fate img.ico{width:22px;height:22px}}
 .who{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;margin-left:6px}.who img{width:22px;height:22px;border-radius:50%}
 @media (max-width:900px){.cols3{grid-template-columns:1fr}}
@@ -140,7 +142,7 @@ table.nt th:first-child,table.nt td:first-child{text-align:left}table.nt th{colo
     <a class="brand" href="index.html" aria-label="Deadlock Meta, inicio"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1.5 28.5 8.5v15L16 30.5 3.5 23.5v-15z" fill="var(--accent)"/><circle cx="16" cy="13" r="4.2" fill="var(--accent-ink)"/><path d="M14 15.5h4l1.2 8h-6.4z" fill="var(--accent-ink)"/></svg><span class="wm"><b>Deadlock <span>Meta</span></b><small>Builds · counters · dúos</small></span></a>
     
     <nav class="tabs" aria-label="Secciones">
-      <div class="grp"><span class="gl live">En vivo</span><a href="#t=build" data-tab="build">Build del meta</a><a href="#t=counter" data-tab="counter">Contra su equipo</a><a href="#t=farm" data-tab="farm">Farmeo y mapa</a></div>
+      <div class="grp"><span class="gl live">En vivo</span><a href="#t=build" data-tab="build">Build del meta</a><a href="#t=counter" data-tab="counter">Contra su equipo</a><a href="#t=farm" data-tab="farm">Farmeo y mapa</a><a href="#t=bebop" data-tab="bebop">Bebop bombas</a></div>
       <div class="grp"><span class="gl">Guía</span><a href="duo.html#heroes" data-v="heroes">Héroes</a><a href="duo.html#duos" data-v="duos">Dúos</a><a href="duo.html#peleas" data-v="peleas">Peleas</a><a href="duo.html#glosario" data-v="glosario">Glosario</a></div>
     </nav>
   </div>
@@ -160,7 +162,7 @@ table.nt th:first-child,table.nt td:first-child{text-align:left}table.nt th{colo
   </div>
 </div>
 
-<div class="panel">
+<div class="panel" id="pick">
   <div class="row" id="modeBar" style="margin-bottom:10px"></div>
   <h2 id="pickTitle">Tu héroe</h2>
   <div class="sub" id="pickHelp" style="margin-bottom:8px"></div>
@@ -355,25 +357,27 @@ function b64e(s){return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-')
 function b64d(s){return decodeURIComponent(escape(atob(s.replace(/-/g,'+').replace(/_/g,'/'))))}
 function shareURL(){const t={};[...S.foes,...S.allies].forEach(id=>{if(S.tags[id])t[id]=S.tags[id]});
   return location.href.split('#')[0]+'#p='+b64e(JSON.stringify({m:S.mode,h:S.hero,a:[...S.allies],f:[...S.foes],t,b:S.badge}))}
-function loadHash(){const t=location.hash.match(/[#&]t=(build|counter|farm)/),hh=location.hash.match(/[#&]h=(\d+)/);
+function loadHash(){const t=location.hash.match(/[#&]t=(build|counter|farm|bebop)/),hh=location.hash.match(/[#&]h=(\d+)/);
   if(t){S.tab=t[1];store.set('tab',S.tab)} if(hh){S.hero=+hh[1];store.set('hero',S.hero)} if(t||hh)history.replaceState(null,'',location.pathname);
   const m=location.hash.match(/p=([\w-]+)/);if(!m)return;
   try{const o=JSON.parse(b64d(m[1]));S.tab='counter';S.mode=o.m==='coach'?'coach':'jug';S.hero=o.h??null;S.allies=new Set(o.a||[]);S.foes=new Set(o.f||[]);S.tags=o.t||{};if(o.b!=null)S.badge=String(o.b)}catch(e){}}
 function draw(){
   if(S.mode!=='coach'&&S.hero) S.foes.delete(S.hero);
   document.querySelectorAll('nav.tabs a[data-tab]').forEach(b=>b.dataset.tab===S.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  $('#pick').style.display=S.tab==='bebop'?'none':'';
   drawHeroes(); run();
 }
 let runId=0;
 function run(){
-  const id=++runId, out=$('#out'), co=S.tab==='counter'&&S.mode==='coach';
-  if(co){if(!S.allies.size||!S.foes.size){out.innerHTML='<div class="panel"><div class="sub">Pon al menos un héroe en cada equipo.</div></div>';return}}
+  const id=++runId, out=$('#out'), co=S.tab==='counter'&&S.mode==='coach', bb=S.tab==='bebop';
+  if(bb){}
+  else if(co){if(!S.allies.size||!S.foes.size){out.innerHTML='<div class="panel"><div class="sub">Pon al menos un héroe en cada equipo.</div></div>';return}}
   else {
     if(!S.hero){out.innerHTML='';return}
     if(S.tab==='counter'&&!S.foes.size){out.innerHTML='<div class="panel"><div class="sub">Marca a los rivales en la rejilla de arriba (hasta 6).</div></div>';return}
   }
-  out.innerHTML=`<div class="panel"><div class="load">${co?`Consultando partidas de ${S.allies.size} héroes por fases (puede tardar hasta medio minuto)…`:S.tab==='farm'?'Consultando curvas de almas, el mapa de muertes y las torres (unos 10-15 s)…':'Consultando partidas desde el parche…'}</div></div>`;
-  (S.tab==='build'?buildTab():S.tab==='farm'?farmTab():co?coachTab():counterTab()).then(html=>{if(id===runId){out.innerHTML=html;wire()}})
+  out.innerHTML=`<div class="panel"><div class="load">${co?`Consultando partidas de ${S.allies.size} héroes por fases (puede tardar hasta medio minuto)…`:S.tab==='farm'?'Consultando curvas de almas, el mapa de muertes y las torres (unos 10-15 s)…':bb?'Calculando la build de bombas con las partidas de Bebop…':'Consultando partidas desde el parche…'}</div></div>`;
+  (bb?bebopTab():S.tab==='build'?buildTab():S.tab==='farm'?farmTab():co?coachTab():counterTab()).then(html=>{if(id===runId){out.innerHTML=html;wire()}})
     .catch(e=>{if(id===runId) out.innerHTML=`<div class="warn err">Falló la consulta: ${esc(e.message)}. Prueba otra ventana de fechas o recarga.</div>`});
 }
 function wire(){
@@ -698,7 +702,7 @@ function soulBudget(curve){
   const s0=Math.max(...c.map(p=>p.samples));let end=c[c.length-1].game_time;
   for(let i=1;i<c.length;i++)if(c[i].samples<s0/2){const a=c[i-1],b=c[i];end=a.game_time+(a.samples-s0/2)/((a.samples-b.samples)||1)*(b.game_time-a.game_time);break}
   end=Math.max(1800,end);
-  return {carril:at(600),media:at(1500)-at(600),final:at(end)-at(1500),end,est,when};
+  return {carril:at(600),media:at(1500)-at(600),final:at(end)-at(1500),end,est,when,at};
 }
 // Reparte esas almas fase a fase. En carril compra lo que mejor va contra tu línea; después, lo que más suma contra los 6
 // a la vez (counters, kit del héroe y lo que el juego premia) y, antes que nada, lo que tapa algo marcado que aún no tapa
@@ -968,6 +972,140 @@ async function laneSouls(H,L){
   return `<div class="need"><div><b class="${v.c}">${v.t}</b> <span class="mute">· almas de tu pareja de carril menos las de la suya${pair?'':' (partidas contra cualquiera de los dos)'}</span></div>
     <div class="row" style="margin-top:6px"><span>min 6: <b>${f(a[0])}</b></span><span>min 9: <b>${f(a[1])}</b></span><span>min 15: <b>${f(a[2])}</b></span><span class="mute">· lo normal con ${esc(HMAP[H].name)}: ${f(b[0])} / ${f(b[1])} / ${f(b[2])} · ${a[1].m.toLocaleString('es-ES')} partidas</span></div>
     <div class="sub" style="margin-top:4px">${v.x}${d9>-150&&d15<-400?' Ojo: empieza igualado y se tuerce hacia el minuto 15.':d9<150&&d15>400?' Empieza igualado y lo ganas hacia el minuto 15.':''}</div></div>`;
+}
+
+// ---------- Bebop de bombas ----------
+// Build fija del Bebop de bombas del usuario, con sus dos condiciones: Fortitude para seguir vivo y Echo Shard imbuido en la
+// bomba para tirar dos. Lo que se calcula al abrir: el minuto de cada compra con la curva de almas de Bebop (rango y fechas
+// de arriba), el espíritu (nivel + bono por gasto + objetos), los acumulados de la bomba y el daño del combo contra la vida
+// base de un rival medio. Todos los números del juego salen de la API: un parche que toque la bomba o un objeto entra solo.
+// Fuera a propósito: Mystic Burst, Extra Spirit, Mystic Expansion y Compress Cooldown, que el WPA da «claramente peor» en
+// Oráculo+ aunque las builds de bomba publicadas los llevan (son de antes de los últimos parches). Boundless Spirit va antes
+// que Spirit Burn porque sube un escalón el bono por gasto en espíritu y el combo pega más.
+const BEBOP=15;
+const BB=[
+  ['Spirit Strike','Tu cuerpo a cuerpo pega daño de espíritu y le baja la resistencia de espíritu. Luego sube a Spirit Snatch.'],
+  ['Extra Health','Vida para el carril. Luego sube a Fortitude.'],
+  ['Extra Regen','Aguantar el carril. Es la primera que vendes.'],
+  ['Sprint Boots','Moverte por el carril. Luego sube a Enduring Speed.'],
+  ['Fortitude','Para seguir vivo: tu condición.'],
+  ['Spirit Snatch','Roba espíritu y le baja la resistencia de espíritu: la bomba pega más.'],
+  ['Enduring Speed','Velocidad para llegar a enganchar.'],
+  ['Superior Cooldown','Menos espera entre bombas.'],
+  ['Echo Shard','<b>Imbúyelo en la bomba.</b> Al activarlo la bomba vuelve al momento: dos bombas seguidas.'],
+  ['Spirit Resilience','Resistencia de espíritu: aguantas a los que pegan con habilidades.'],
+  ['Mystic Reverb','<b>Imbúyelo en la bomba.</b> Repite parte de su daño unos segundos después.'],
+  ['Boundless Spirit','Espíritu fijo y en porcentaje; sube un escalón el bono por gasto. Antes que Spirit Burn: el combo pega más.'],
+  ['Spirit Burn','Al pasar de cierto daño le prende: daño por segundo y le corta la curación.'],
+  ['Witchmail','Más espíritu y resistencia de espíritu para el final.']];
+const BB_DMG=new Set(['Spirit Snatch','Echo Shard','Mystic Reverb','Boundless Spirit','Spirit Burn','Witchmail']);
+const BB_NO=['Mystic Burst','Extra Spirit','Mystic Expansion','Compress Cooldown'];
+// Valor de una propiedad de la API y cuánto sube por punto de espíritu.
+const bpv=(o,k)=>{const p=o&&o.properties&&o.properties[k];if(!p)return {v:0,s:0};const sf=p.scale_function||{};return {v:parseFloat(p.value)||0,s:sf.specific_stat_scale_type==='ETechPower'?(+sf.stat_scale||0):0}};
+async function bebopTab(){
+  const f=filt();
+  const [heroes,raw,abil,curve,WP]=await Promise.all([
+    get('/v1/assets/heroes?language=english&only_active=true'),
+    get('/v1/assets/items/by-type/upgrade?language=english'),
+    get(`/v1/assets/items/by-hero-id/${BEBOP}?language=spanish`),
+    get(`/v1/analytics/player-performance-curve?resolution=0&hero_ids=${BEBOP}&${f}`),
+    wpa('todo').catch(()=>null)
+  ]);
+  const HB=heroes.find(h=>h.id===BEBOP), bomb=abil.find(a=>a.class_name==='citadel_ability_sticky_bomb'), upc=abil.find(a=>a.class_name==='citadel_ability_uppercut');
+  if(!HB||!bomb) return `<div class="warn err">La API ya no trae a Bebop o su bomba: puede que un parche los haya cambiado.</div>`;
+  const RAW={},BYN={},CN={};raw.forEach(i=>{RAW[i.id]=i;BYN[clean(i.name)]=i;CN[i.class_name]=i});
+  const miss=BB.filter(([n])=>!BYN[n]).map(([n])=>n);
+  if(miss.length) return `<div class="warn err">Ya no existen en el juego: ${esc(miss.join(', '))}. Un parche ha cambiado la tienda: hay que rehacer la build.</div>`;
+  const IT=r=>IMAP[r.id]||{id:r.id,name:clean(r.name),cost:r.cost,slot:r.item_slot_type,img:r.shop_image_webp||r.shop_image};
+
+  // Almas, bajas y nivel a cada minuto, con las partidas de Bebop.
+  const B=soulBudget(curve), when=s=>B.when(s)/60, nw=m=>B.at(m*60);
+  const cc=(curve||[]).filter(p=>p.samples>0&&p.game_time>0).sort((a,b)=>a.game_time-b.game_time);
+  const s0=Math.max(1,...cc.map(p=>p.samples)), endM=Math.max(30,...cc.filter(p=>p.samples>=Math.max(200,s0*0.01)).map(p=>p.game_time/60));
+  const ka=m=>{const t=m*60;let a={t:0,k:0};for(const p of cc){const k=(p.kills_avg||0)+(p.assists_avg||0);if(p.game_time>=t)return a.k+(t-a.t)/((p.game_time-a.t)||1)*(k-a.k);a={t:p.game_time,k}}return a.k};
+  const LV=Object.entries(HB.level_info||{}).map(([k,l])=>({n:+k,...l})).sort((a,b)=>a.required_gold-b.required_gold);
+  const lvAt=m=>{const g=nw(m);let std=0,pts=0,lv=1;LV.forEach(l=>{if(l.required_gold<=g){lv=Math.max(lv,l.n);if(l.use_standard_upgrade)std++;if((l.bonus_currencies||[]).includes('EAbilityPoints'))pts++}});return {lv,std,pts}};
+  const spL=(HB.standard_level_up_upgrades||{}).MODIFIER_VALUE_TECH_POWER||0, SPB=(HB.cost_bonuses&&HB.cost_bonuses.spirit)||[];
+  const spBonus=g=>SPB.reduce((b,x)=>g>=x.gold_threshold?Math.max(b,x.bonus):b,0);
+  // Rival medio: vida base de los héroes jugables y lo que sube por nivel, a tu mismo nivel y sin objetos de vida.
+  const PL=heroes.filter(h=>h.player_selectable!==false&&!h.disabled&&h.starting_stats&&h.starting_stats.max_health);
+  const avg=a=>a.reduce((x,y)=>x+y,0)/(a.length||1);
+  const BH=avg(PL.map(h=>+h.starting_stats.max_health.value||0)), LH=avg(PL.map(h=>(h.standard_level_up_upgrades||{}).MODIFIER_VALUE_BASE_HEALTH_FROM_LEVEL||0));
+
+  // Orden de compra. Un componente que llevas abarata su mejora y no gasta hueco. Huecos: 9 seguros (más 1 por Walker que
+  // tire tu equipo); con los 9 llenos se vende el más barato (te devuelven la mitad), como en el resto de la página.
+  const SL=9;let paid=0,back=0,own=[];const steps=[];
+  BB.forEach(([n,why])=>{
+    const r=BYN[n], it=IT(r), comps=(r.component_items||[]).map(c=>CN[c]&&CN[c].id);
+    const from=own.find(o=>comps.includes(o.id));let sell=null;
+    if(from) own=own.filter(o=>o!==from);
+    else if(own.length>=SL){sell=own.reduce((a,b)=>b.cost<a.cost?b:a);own=own.filter(o=>o!==sell);back+=sell.cost/2}
+    const pay=it.cost-(from?from.cost:0);paid+=pay;own=own.concat([it]);
+    steps.push({n,why,it,pay,from,sell,m:when(paid-back),own});
+  });
+  const ownAt=m=>{let o=[];steps.forEach(x=>{if(x.m<=m+1e-6)o=x.own});return o};
+
+  // Daño. Supuestos: aciertas 1 bomba por minuto desde el 4 y la mitad de tus bajas+asistencias caen en los segundos tras
+  // una bomba (las que suman acumulados). Pasado el tope de golpes o de bajas, cada uno cuenta la mitad.
+  const BP=k=>bpv(bomb,k), dmg=BP('Damage'), hit=BP('BonusDamagePctPerPlayerHit'), kil=BP('BonusDamagePctPerPlayerKilled');
+  const capH=BP('OnHitDiminish').v||Infinity, capK=BP('OnKillDiminish').v||Infinity;
+  const U=(bomb.upgrades||[]).map(u=>u.property_upgrades||[]), ub=(i,k)=>parseFloat(((U[i]||[]).find(u=>u.name===k)||{}).bonus)||0;
+  const t2=ub(1,'Damage'), T2P=6; // mejoras de 1, 2 y 5 puntos: con la 1 de la bomba entre las 4 primeras y su 2 antes que ninguna otra 2, a los 6 puntos la tienes
+  const dim=(x,c)=>Math.min(x,c)+Math.max(0,x-c)/2;
+  function calc(m){
+    const o=ownAt(m), R=o.map(x=>RAW[x.id]), L=lvAt(m), has=n=>R.find(r=>clean(r.name)===n);
+    let flat=0,pc=0,red=0;R.forEach(r=>{flat+=bpv(r,'TechPower').v+bpv(r,'TechPowerGain').v;pc+=bpv(r,'TechPowerPercent').v;red=Math.min(red,bpv(r,'TechArmorDamageReduction').v)});
+    const sp=(L.std*spL+spBonus(o.filter(x=>x.slot==='spirit').reduce((a,x)=>a+x.cost,0))+flat)*(1+pc/100);
+    const hits=Math.max(0,m-4), k=0.5*ka(m), st=dim(hits,capH)*(hit.v+hit.s*sp)+dim(k,capK)*(kil.v+kil.s*sp);
+    const one=(dmg.v+(L.pts>=T2P?t2:0)+dmg.s*sp)*(1+st/100);
+    let d=one*(has('Echo Shard')?2:1);
+    const rv=has('Mystic Reverb');if(rv) d+=Math.max(bpv(rv,'MinimumDamage').v,bpv(rv,'TechDamagePercent').v/100*one);
+    const sb=has('Spirit Burn');if(sb){const q=bpv(sb,'DPS');d+=bpv(sb,'ExplosionDamage').v+(q.v+q.s*sp)*bpv(sb,'DebuffDuration').v}
+    const ml=has('Spirit Snatch')||has('Spirit Strike');if(ml){const q=bpv(ml,'SpiritDamage');d+=q.v+q.s*sp}
+    const amp=-red/100, hp=BH+LH*L.std;
+    return {sp,st,one:one*(1+amp),combo:d*(1+amp),hp,p0:d*(1+amp)/hp,p30:d*(1-0.30+amp)/hp,lv:L.lv};
+  }
+
+  const W=(WP&&WP[BEBOP])||{};
+  const wcell=id=>{const r=W[id];return r?`<span class="${r.wpa>=0?'pos':'neg'}">${pp(r.wpa)}</span> <span class="mute">${GR[r.grade]}</span>`:'<span class="mute">—</span>'};
+  const mm=m=>m>endM?`${Math.round(m)}<span class="mute">*</span>`:String(Math.max(1,Math.round(m)));
+  let html=`<div class="panel bb"><h2><img class="ico" src="${HMAP[BEBOP]?HMAP[BEBOP].img:''}" alt=""> Bebop de bombas · tu build</h2>
+    <div class="sub">Fortitude para seguir vivo y Echo Shard imbuido en la bomba para tirar dos. Los minutos salen de cómo farmea Bebop ahora (el rango y las fechas de arriba); el daño, de los números del juego tras el último parche.</div>`;
+  if(B.est) html+=`<div class="warn">Casi no hay partidas de Bebop con estos filtros: los minutos son una estimación. Baja el rango o amplía las fechas.</div>`;
+  const bad=steps.filter(x=>W[x.it.id]&&W[x.it.id].grade==='clearly_worse');
+  if(bad.length) html+=`<div class="warn err">Ahora restan con seguridad: ${bad.map(x=>ico(x.it)+esc(x.n)).join(', ')}. Algún parche lo ha cambiado: toca revisar la build.</div>`;
+
+  // Habilidades
+  let pts=0,l6=null;for(const l of LV){if((l.bonus_currencies||[]).includes('EAbilityPoints')&&++pts===T2P){l6=l;break}}
+  html+=`<h3>Habilidades</h3><div class="sub"><b>${esc(bomb.name)}</b>: la mejora 1 (−${Math.abs(ub(0,'AbilityCooldown'))} s de espera) entre tus 6 primeros puntos y la 2 (+${t2} de daño) antes que la 2 de ${esc(upc?upc.name:'Exploding Uppercut')}`+
+    (l6?`: con ${T2P} puntos (nivel ${l6.n}, hacia el min ${Math.max(1,Math.round(when(l6.required_gold)))}) ya la tienes`:'')+`. La 3 de la bomba, al final: solo da velocidad y resistencia a efectos.</div>`;
+
+  // Orden de compra
+  html+=`<h3>Orden de compra</h3><div class="sub" style="margin-bottom:6px">«Suma» = puntos de victoria que da a Bebop frente a otras compras en la misma situación (como en «Lo que el juego premia ahora»).</div>
+    <div class="ntw"><table class="nt"><tr><th>Objeto</th><th>Min</th><th>Pagas</th><th>Suma</th></tr>`+
+    steps.map((x,i)=>`<tr><td style="white-space:normal">${i+1}. ${ico(x.it)}<b>${esc(x.n)}</b>${x.from?` <span class="mute">← mejora de ${esc(x.from.name)}</span>`:''}${x.sell?` <span class="neg">· vende ${esc(x.sell.name)}</span>`:''}<div class="m mute" style="font-size:12px">${x.why}</div></td><td>${mm(x.m)}</td><td>${nf(x.pay)}</td><td>${wcell(x.it.id)}</td></tr>`).join('')+`</table></div>`;
+  const sells=steps.filter(x=>x.sell);
+  if(sells.length) html+=`<div class="sub" style="margin-top:6px">Vendes ${sells.map(x=>esc(x.sell.name)).join(' y luego ')} porque con 9 huecos no cabe todo (te devuelven la mitad). Por cada Walker que tire tu equipo tienes un hueco más: entonces no vendas.</div>`;
+  if(steps.some(x=>x.m>endM)) html+=`<div class="sub">* Más allá del min ${Math.round(endM)} hay pocas partidas: el minuto es orientativo.</div>`;
+
+  // Daño del combo
+  const pm=steps.filter(x=>BB_DMG.has(x.n)&&x.m<=endM).map(x=>({m:x.m,x}));
+  const rows=pm.concat([10,15,20,25,30,35,40].filter(t=>t<=endM&&!pm.some(p=>Math.abs(p.m-t)<1.5)).map(m=>({m}))).sort((a,b)=>a.m-b.m).map(r=>({...r,...calc(r.m)}));
+  const k0=rows.find(r=>r.p0>=1), k30=rows.find(r=>r.p30>=1), last=rows[rows.length-1];
+  const pc=x=>Math.round(x*100)+' %';
+  html+=`<h3>Cuánto quita el combo</h3><div class="sub" style="margin-bottom:6px">Combo = bomba (dos con Echo Shard) + lo que repite Mystic Reverb + Spirit Burn + el golpe de Spirit Snatch, contra la vida base de un rival medio a tu nivel, sin objetos de vida. `+
+    (k0?`<b class="pos">Desde el min ${Math.round(k0.m)} lo mata</b>`:`Con lo que llega a comprarse, se queda en el <b>${last?pc(last.p0):'—'}</b> de su vida`)+
+    (k30?`; si lleva un 30 % de resistencia de espíritu, desde el min ${Math.round(k30.m)}.`:last?`; con un 30 % de resistencia de espíritu, el ${pc(last.p30)}.`:'.')+`</div>
+    <div class="ntw"><table class="nt"><tr><th>Min</th><th>Espíritu</th><th>Acum.</th><th>1 bomba</th><th>Combo</th><th>Su vida</th><th>% quita</th><th>Con 30 % res.</th></tr>`+
+    rows.map(r=>`<tr><td>${Math.round(r.m)} ${r.x?ico(r.x.it):''}</td><td>${nf(r.sp)}</td><td>+${nf(r.st)} %</td><td>${nf(r.one)}</td><td>${nf(r.combo)}</td><td>${nf(r.hp)}</td><td>${r.p0>=1?`<b class="pos">${pc(r.p0)}</b>`:pc(r.p0)}</td><td>${r.p30>=1?`<b class="pos">${pc(r.p30)}</b>`:pc(r.p30)}</td></tr>`).join('')+`</table></div>
+    <div class="sub" style="margin-top:6px">Supuestos: aciertas una bomba por minuto desde el min 4 y la mitad de tus bajas y asistencias llegan justo después de una bomba (las dos cosas le suben los acumulados). Tu nivel y tus bajas son los de un Bebop medio con estos filtros. Si el rival compra vida o resistencias, quita menos.</div>`;
+
+  // Lo que no compras
+  const no=BB_NO.map(n=>BYN[n]).filter(Boolean).map(r=>({it:IT(r),w:W[r.id]}));
+  if(no.length){const up=no.filter(x=>x.w&&x.w.wpa>0&&/better/.test(x.w.grade));
+    html+=`<h3>Lo que no compras</h3><div class="sub" style="margin-bottom:6px">Las builds de bomba publicadas los llevan, pero son de antes de los últimos parches.${up.length?` <b class="pos">Ojo: ${up.map(x=>esc(x.it.name)).join(', ')} ahora suma; quizá merezca volver a mirarlo.</b>`:''}</div>`+
+      `<div class="row sub">${no.map(x=>`<span>${ico(x.it)}${esc(x.it.name)} ${wcell(x.it.id)}</span>`).join('')}</div>`}
+  return html+'</div>';
 }
 
 // ---------- Farmeo y mapa ----------
