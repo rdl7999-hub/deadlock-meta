@@ -1024,7 +1024,7 @@ async function bebopTab(){
     get(`/v1/assets/items/by-hero-id/${BEBOP}?language=spanish`),
     get(`/v1/analytics/player-performance-curve?resolution=0&hero_ids=${BEBOP}&${f}`),
     wpa('todo').catch(()=>null),
-    thr.length?plan(BEBOP,[]).catch(()=>null):null
+    foes.length?plan(BEBOP,[]).catch(()=>null):null
   ]);
   const HB=heroes.find(h=>h.id===BEBOP), bomb=abil.find(a=>a.class_name==='citadel_ability_sticky_bomb'), upc=abil.find(a=>a.class_name==='citadel_ability_uppercut');
   if(!HB||!bomb) return `<div class="warn err">La API ya no trae a Bebop o su bomba: puede que un parche los haya cambiado.</div>`;
@@ -1054,18 +1054,28 @@ async function bebopTab(){
   // «frenan su cadencia» no te protegen. Dentro de cada amenaza manda lo que suma con Bebop contra estos rivales en esa fase
   // más lo que el juego premia ahora (como en «Contra su equipo»); lo que resta seguro queda fuera. Sin datos, no se cambia.
   const CORE=new Set(BB.map(x=>x[0]).filter(n=>n!==BB_D1&&n!==BB_D2));
-  const pickDef=(k,ph,lo,hi,d1)=>{const p=P&&P[ph], res=p?p.res:{}, wx=p&&p.wp||{};
+  const defList=(k,ph,lo,hi,d1)=>{const p=P&&P[ph], res=p?p.res:{}, wx=p&&p.wp||{};
     return raw.filter(r=>{const it=IMAP[r.id];if(!it||it.slot!=='vitality'||!(it.cats||[]).includes(k)||r.disabled===true||r.shopable===false)return false;
         if(it.cost<lo||it.cost>hi||CORE.has(it.name))return false;
         return !d1||(r.id!==d1.it.id&&!(d1.k!==k&&(r.component_items||[]).includes(RAW[d1.it.id].class_name)))})
       .map(r=>{const s=res[r.id], w=wx[r.id];return {it:IMAP[r.id],k,s,w,pri:(s?s.score:0)+(w?Math.max(-0.03,Math.min(0.03,w.wpa/200)):0)}})
-      .filter(x=>(x.s||x.w)&&!(x.w&&x.w.grade==='clearly_worse')).sort((a,b)=>b.pri-a.pri)[0]||null};
-  const k1=thr[0]||null, d1=k1?pickDef(k1,'media',800,3200,null):null;
-  const k2=thr[1]||(k1&&k1!=='esp'&&wt[k1]>=2?k1:null), d2=k2&&k2!=='esp'?pickDef(k2,'final',3200,6400,d1):null;
+      .filter(x=>(x.s||x.w)&&!(x.w&&x.w.grade==='clearly_worse')).sort((a,b)=>b.pri-a.pri)};
+  const pickDef=(...a)=>defList(...a)[0]||null;
+  // Sin amenazas marcadas deciden los datos: el objeto de vitalidad (balas, espíritu, melee o controles) que más suma con
+  // Bebop contra estos rivales en esa fase, solo si suma al menos el margen y supera al de siempre por ese margen (lo de
+  // menos es ruido). Witchmail pide más margen porque además da espíritu a la bomba.
+  const auto=!!(P&&foes.length&&!thr.length);
+  const pickAuto=(ph,lo,hi,was,d1,gap)=>{const p=P[ph], id=BYN[was].id, r0=p.res[id], w0=(p.wp||{})[id];
+    const base=(r0?r0.score:0)+(w0?Math.max(-0.03,Math.min(0.03,w0.wpa/200)):0);
+    const b=BB_DEF.flatMap(k=>defList(k,ph,lo,hi,d1)).filter(x=>x.s&&x.s.score>gap).sort((a,b)=>b.pri-a.pri)[0];
+    return b&&b.it.name!==was&&b.pri>base+gap?{...b,auto:true,was:r0||null}:null};
+  const k1=thr[0]||null, d1=k1?pickDef(k1,'media',800,3200,null):auto?pickAuto('media',800,3200,BB_D1,null,0.002):null;
+  const k2=thr[1]||(k1&&k1!=='esp'&&wt[k1]>=2?k1:null), d2=k2?(k2!=='esp'?pickDef(k2,'final',3200,6400,d1):null):auto?pickAuto('final',3200,6400,BB_D2,d1,0.005):null;
   const n1=d1?d1.it.name:BB_D1, n2=d2?d2.it.name:BB_D2;
   const who=k=>N[k].map(e=>esc(fn(e))+(S.tags[e]?.fed?' (fed)':'')).join(', ');
-  const dWhy=(d,was)=>`${thTags([d.k])} Contra ${who(d.k)}: ${TH.find(x=>x.k===d.k).need}.`+(d.it.name!==was?` Va en vez de ${esc(was)}.`:'')+
-    (d.s?` Con Bebop contra estos rivales: <span class="${d.s.score>=0?'pos':'neg'}">${sgn(d.s.score)}</span>.`:'');
+  const dWhy=(d,was)=>`${thTags([d.k])} `+(d.auto?'No has marcado qué te hacen: es la defensa que más suma con Bebop contra estos rivales en esa fase.':`Contra ${who(d.k)}: ${TH.find(x=>x.k===d.k).need}.`)+
+    (d.it.name!==was?` Va en vez de ${esc(was)}.`:'')+
+    (d.s?` Con Bebop contra estos rivales: <span class="${d.s.score>=0?'pos':'neg'}">${sgn(d.s.score)}</span>`+(d.auto?` (${esc(was)}: ${d.was?sgn(d.was.score):'sin datos'})`:'')+'.':'');
   const order=BB.map(([n,w])=>[n,w]), at=n=>order.findIndex(x=>x[0]===n);
   if(d1) order[at(BB_D1)]=[n1,dWhy(d1,BB_D1)];
   if(d2) order[at(BB_D2)]=[n2,dWhy(d2,BB_D2)];
@@ -1125,9 +1135,13 @@ async function bebopTab(){
   // Contra estos rivales: qué cambia y lo que le cuesta a la bomba.
   {const L=[], ms=n=>{const x=steps.find(s=>s.n===n);return x?` (min ${mm(x.m)})`:''}, T=k=>TH.find(x=>x.k===k).name.toLowerCase();
     if(!foes.length) L.push('Marca arriba contra quién juegas y qué te hace cada uno: los huecos de defensa (Spirit Resilience y Witchmail) cambian para ellos y la bomba se queda igual.');
-    else if(!thr.length) L.push('No has marcado qué te hacen: la defensa sigue siendo Spirit Resilience y Witchmail. Marca «Balas», «Espíritu», «Melee» o «Controles» en cada rival para cambiarla.');
+    else if(!thr.length) L.push(!P?'No has marcado qué te hacen y no han llegado los datos de Bebop contra ellos: la defensa sigue siendo Spirit Resilience y Witchmail.':
+      d1||d2?'No has marcado qué te hacen: la defensa la eligen los datos de Bebop contra estos rivales. Marca «Balas», «Espíritu», «Melee» o «Controles» en cada rival para elegirla tú.':
+      'No has marcado qué te hacen y, con los datos de Bebop contra estos rivales, ningún objeto de defensa supera a Spirit Resilience ni a Witchmail: se quedan. Marca «Balas», «Espíritu», «Melee» o «Controles» en cada rival para cambiarla.');
+    const sc=(d,was)=>`con Bebop contra estos rivales <span class="pos">${sgn(d.s.score)}</span> (${esc(was)}: ${d.was?sgn(d.was.score):'sin datos'})`;
     if(k1) L.push(d1?`${ico(d1.it)}<b>${esc(n1)}</b>${n1===BB_D1?' se queda':` en vez de ${BB_D1}`}${ms(n1)}: ${T(k1)} (${who(k1)}).`:`Sin datos de Bebop contra «${T(k1)}»: se queda ${BB_D1}.`);
-    if(d2) L.push(`${ico(d2.it)}<b>${esc(n2)}</b> en vez de ${BB_D2}${ms(n2)}: ${T(k2)} (${who(k2)}). ${BB_D2} daba espíritu a la bomba: el combo pega algo menos.`);
+    else if(d1) L.push(`${ico(d1.it)}<b>${esc(n1)}</b> en vez de ${BB_D1}${ms(n1)}: ${sc(d1,BB_D1)}.`);
+    if(d2) L.push(`${ico(d2.it)}<b>${esc(n2)}</b> en vez de ${BB_D2}${ms(n2)}: ${d2.auto?sc(d2,BB_D2):`${T(k2)} (${who(k2)})`}. ${BB_D2} daba espíritu a la bomba: el combo pega algo menos.`);
     else if(k2&&k2!=='esp') L.push(`Sin datos de Bebop contra «${T(k2)}» para el final: se queda ${BB_D2}.`);
     else if(thr.length) L.push(`<b>${BB_D2}</b> se queda${ms(BB_D2)}: resistencia de espíritu${N.esp?` contra ${who('esp')}`:''} y espíritu para la bomba.`);
     {const cov=new Set([d1&&k1,d2&&k2,(!d1||!d2)&&'esp']), left=thr.filter(k=>!cov.has(k));
