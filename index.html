@@ -405,7 +405,7 @@ function run(){
     if(!S.hero){out.innerHTML='';return}
     if(S.tab==='counter'&&!S.foes.size){out.innerHTML='<div class="panel"><div class="sub">Marca a los rivales en la rejilla de arriba (hasta 6).</div></div>';return}
   }
-  out.innerHTML=`<div class="panel"><div class="load">${co?`Consultando partidas de ${S.allies.size} héroes por fases (puede tardar hasta medio minuto)…`:S.tab==='farm'?'Consultando curvas de almas, el mapa de muertes y las torres (unos 10-15 s)…':bb?'Calculando la build de bombas con las partidas de Bebop…':rl?'Midiendo el puesto de almas de cada héroe en unas 2.400 partidas (unos 5-10 s)…':'Consultando partidas desde el parche…'}</div></div>`;
+  out.innerHTML=`<div class="panel"><div class="load">${co?`Consultando partidas de ${S.allies.size} héroes por fases (puede tardar hasta medio minuto)…`:S.tab==='farm'?'Consultando curvas de almas, el mapa de muertes y las torres (unos 10-15 s)…':bb?'Calculando la build de bombas con las partidas de Bebop…':rl?'Midiendo a cada héroe en el dato de su rol…':'Consultando partidas desde el parche…'}</div></div>`;
   (bb?bebopTab():rl?rolesTab():S.tab==='build'?buildTab():S.tab==='farm'?farmTab():co?coachTab():counterTab()).then(html=>{if(id===runId){out.innerHTML=html;wire();if(rl){fillRoleDet(id,!!S.rsc);S.rsc=false}}})
     .catch(e=>{if(id===runId) out.innerHTML=`<div class="warn err">Falló la consulta: ${esc(e.message)}. Prueba otra ventana de fechas o recarga.</div>`});
 }
@@ -426,7 +426,7 @@ async function buildTab(){
   const H=S.hero, f=filt();
   const D=86400, now=Math.floor(Date.now()/3600000)*3600, rk=+S.badge>0?'&min_average_badge='+S.badge:'';
   const wNow=`min_unix_timestamp=${now-7*D}${rk}`, wOld=`min_unix_timestamp=${now-28*D}&max_unix_timestamp=${now-7*D}${rk}`;
-  const [hs,its,bs,trend,abil,KP,WP,SP]=await Promise.all([
+  const [hs,its,bs,trend,abil,KP,WP]=await Promise.all([
     get(`/v1/analytics/hero-stats?${f}`),
     get(`/v1/analytics/item-stats?hero_id=${H}&${f}`),
     get(`/v1/analytics/hero-build-stats?hero_ids=${H}&${f}&min_matches=30`).catch(()=>[]),
@@ -434,9 +434,7 @@ async function buildTab(){
       get(`/v1/analytics/item-stats?hero_id=${H}&${wNow}`),get(`/v1/analytics/item-stats?hero_id=${H}&${wOld}`)]).catch(()=>null),
     Promise.all([get(`/v1/analytics/ability-order-tree?hero_id=${H}&${f}&min_matches=40`),get(`/v1/analytics/ability-max-first-stats?hero_id=${H}&${f}`),get(`/v1/assets/items/by-hero-id/${H}?language=spanish`)]).catch(()=>null),
     heroKit(H),
-    Promise.all(['todo','carril','media','final'].map(k=>wpa(k).catch(()=>null))),
-    // El puesto de almas no frena la build: si tarda más de 9 s, el bloque de rol sale sin él (y queda en caché para Roles).
-    Promise.race([soulPrio().catch(()=>null),new Promise(r=>setTimeout(()=>r(null),9000))])
+    Promise.all(['todo','carril','media','final'].map(k=>wpa(k).catch(()=>null)))
   ]);
   const TR=trendOf(H,trend);
   const me=hs.find(x=>x.hero_id===H);
@@ -444,7 +442,7 @@ async function buildTab(){
   const N=me.matches, hwr=me.wins/N;
   let html=`<div class="panel"><h2>${esc(HMAP[H].name)} · ${pct(hwr)} de victorias en ${N.toLocaleString('es-ES')} partidas<a class="guia" href="duo.html#heroe-id-${H}">Ficha completa en la guía →</a></h2>`;
   if(N<1500) html+=`<div class="warn">Pocas partidas todavía: los porcentajes se mueven mucho. Amplía fechas o baja el rango si algo no te cuadra.</div>`;
-  html+=roleMini(H,SP);
+  html+=roleMini(H,roleStats(hs));
 
   html+=`<h3>Lo que el juego premia ahora</h3>`+rewardSection(H,WP,its,N);
   html+=`<h3>Qué tocó el parche a ${esc(HMAP[H].name)}</h3>`+await patchSection(H,its,N).catch(()=>'<div class="sub">No pude comparar las versiones del juego ahora mismo.</div>');
@@ -1265,30 +1263,32 @@ async function guardSection(){
   if(A.de.length>=50&&A.dl.length>=50) tips.push(`Tirarlo antes del min 8 ${med(A.de)<med(A.dl)-60?'acorta':'no acorta'} la partida: ${Math.round(med(A.de)/60)} min de mediana frente a ${Math.round(med(A.dl)/60)} si cae más tarde.`);
   return h+`<div class="sub" style="margin-top:8px">${tips.join(' ')}</div><div class="sub mute" style="margin-top:4px">${A.n.toLocaleString('es-ES')} partidas de 15+ min desde la fecha elegida${+S.badge>0?', '+BADGE[S.badge]:''}${old?`, frente a ${B.n.toLocaleString('es-ES')} de los 10 días anteriores`:''}. Mide equipos, no héroes.</div>`;
 }
-// ---------- Roles: posición de una guía de la comunidad + lo que dicen hoy los datos ----------
-// Reparto copiado de la imagen «Position & Roles» (tools/roles_imagen_referencia.png), validado contra guías web el
-// 12-12-2026. Los 8 héroes posteriores a esa imagen (NEWR) los colocamos nosotros con guías web y el puesto de almas.
-// WEBR = dónde los pone la guía de roles de T-Pose Gaming (26-10-2026) cuando no coincide con la imagen.
+// ---------- Roles: reparto de la comunidad + el dato propio de cada rol ----------
+// Base: la imagen «Position & Roles» (tools/roles_imagen_referencia.png), contrastada el 12-12-2026 con una decena de guías.
+// MOVR = héroes que cambiamos de sitio porque las guías no coincidían con la imagen. NEWR = héroes posteriores a ella,
+// colocados por nosotros. WEBR = los que se quedan donde estaban aunque parte de las guías los ponga en otro rol.
+// No hay «Pos 1-6»: cada guía numera distinto (Abrams es 5 en la imagen y 3 en las cuatro guías con números).
+// m = datos con los que se mide el rol: cuenta el mejor de ellos.
 const ROLES=[
-  {k:'carry',pos:'Pos 1-2',n:'Carry',d:'Farmean rápido y escalan mejor en daño: un carry bien alimentado gana el final de partida. Main y Secondary se diferencian en quién se lleva el farmeo.',
-    g:[{n:'Main Carry',ids:[1,4,52,2],t:'Se lleva el farmeo del equipo. Suele empujar carriles por su cuenta (split-push) y saltarse las peleas tempranas.'},
-       {n:'Secondary Carry',ids:[66,25,7,58,65],t:'Segundo en almas: farmea, pero llega antes que el Main a las peleas por objetivos.'}]},
-  {k:'tempo',pos:'Pos 3',n:'Tempo Carry',d:'Mucho daño al principio y a media partida. Gankean, invaden y marcan el ritmo; pueden quedarse atrás al final, pero abren espacio a los carries.',
-    g:[{n:'Asesinos',ids:[16,13,63,77,50,81],t:'Entran por el flanco a por el objetivo blando, lo matan y salen. No inician de frente.'},
-       {n:'Sinclair',ids:[60],t:'Va aparte en la guía: muy flexible, su papel cambia según el equipo rival.'},
+  {k:'carry',m:['nw'],dt:'almas',n:'Carry',d:'Farmean rápido y escalan mejor en daño: un carry bien alimentado gana el final de partida. Main y Secondary se diferencian en quién se lleva el farmeo.',
+    g:[{n:'Main Carry',ids:[7,4,52,2],t:'Se lleva el farmeo del equipo. Suele empujar carriles por su cuenta (split-push) y saltarse las peleas tempranas.'},
+       {n:'Secondary Carry',ids:[13,66,25,1,58,65],t:'Segundo en almas: farmea, pero llega antes que el Main a las peleas por objetivos.'}]},
+  {k:'tempo',m:['kills','dmg'],dt:'bajas o daño',n:'Tempo Carry',d:'Mucho daño al principio y a media partida. Gankean, invaden y marcan el ritmo; pueden quedarse atrás al final, pero abren espacio a los carries.',
+    g:[{n:'Asesinos',ids:[16,27,63,77,50,81],t:'Entran por el flanco a por el objetivo blando, lo matan y salen. No inician de frente.'},
        {n:'Farm or Famine',ids:[64],t:'Todo o nada: si consigue almas pronto decide la partida; si no farmea, apenas aporta.'},
        {n:'Farm or Famine · Snipers',ids:[3,17],t:'Todo o nada y desde lejos: pelea desde la distancia y la altura, remata a quien se queda bajo de vida y evita el cuerpo a cuerpo.'},
        {n:'Zoners',ids:[76,8],t:'Controlan un área (invocaciones, torretas, zonas de daño): llegan antes que el rival a la zona del objetivo.'}]},
-  {k:'play',pos:'Pos 4',n:'Playmaker',d:'Control fuerte y capacidad de pick: quitan de en medio a un rival valioso antes del objetivo y deciden la pelea con esa baja.',
-    g:[{n:'Playmaker',ids:[15,14,31,18,10,69,78,86],t:'Busca la baja que decide la pelea antes de cada objetivo.'}]},
-  {k:'front',pos:'Pos 5',n:'Frontliner',d:'Aguantan el daño y pelean de cerca: con mucha vida y control desordenan al rival y protegen a los carries.',
-    g:[{n:'Frontliner',ids:[6,72,19,80,27,84],t:'Entra el primero, aguanta el daño y protege a los carries.'}]},
-  {k:'sup',pos:'Pos 6',n:'Support',d:'Control defensivo y objetos de utilidad para proteger al equipo con pocas almas y sacar el máximo del conjunto.',
-    g:[{n:'Support',ids:[11,20,12,67,79,35,87,85,88],t:'Con pocas almas, mantiene vivo al equipo.'}]}
+  {k:'play',m:['ast','ka'],dt:'asistencias o participación en bajas',n:'Playmaker',d:'Control fuerte y capacidad de pick: quitan de en medio a un rival valioso antes del objetivo y deciden la pelea con esa baja.',
+    g:[{n:'Playmaker',ids:[15,14,31,10,69,78,86],t:'Busca la baja que decide la pelea antes de cada objetivo.'}]},
+  {k:'front',m:['taken','hp'],dt:'daño que aguanta o vida',n:'Frontliner',d:'Aguantan el daño y pelean de cerca: con mucha vida y control desordenan al rival y protegen a los carries.',
+    g:[{n:'Frontliner',ids:[6,72,18,19,80,84],t:'Entra el primero, aguanta el daño y protege a los carries.'}]},
+  {k:'sup',m:['ast'],dt:'asistencias',n:'Support',d:'Control defensivo y objetos de utilidad para proteger al equipo con pocas almas y sacar el máximo del conjunto.',
+    g:[{n:'Support',ids:[11,20,12,67,79,35,60,87,85,88],t:'Con pocas almas, mantiene vivo al equipo.'}]}
 ];
 const RMAP={};ROLES.forEach(r=>r.g.forEach(g=>g.ids.forEach(id=>{if(!RMAP[id])RMAP[id]={r,g}})));
 const NEWR={65:'',84:'',81:'',87:'',85:'',88:'',78:'Las guías dudan entre iniciador y carry secundario.',86:'Dudosa entre Playmaker y Zoner: controla zona con su tinta y silencia.'};
-const WEBR={1:'carry secundario (off carry)',25:'tanque / frontliner',66:'frontliner o carry secundario',76:'carry de final de partida',60:'support',69:'support',18:'tanque / frontliner',19:'carry secundario y asesino',27:'carry secundario y asesino',80:'asesino (pick)'};
+const MOVR={7:['Secondary Carry','las guías con posiciones numeradas lo dan como primer carry'],1:['Main Carry','otras guías lo dan como carry secundario'],13:['Tempo Carry','la mayoría de guías lo dan como carry'],27:['Frontliner','las guías lo dan como asesino o carry secundario'],18:['Playmaker','la mayoría de guías lo dan como tanque o frontliner'],60:['Tempo Carry','la mayoría de guías lo dan como support']};
+const WEBR={25:'tanque o frontliner',66:'tanque',76:'carry',8:'carry, support o frontliner (no se ponen de acuerdo)',69:'support',19:'asesino o carry secundario',80:'asesino'};
 // Qué hacer en cada fase según el arquetipo (las fases son las mismas de «Farmeo y mapa»).
 const PHG={
   carry:{carril:['Remata cada tropa y dispara a tus orbes antes que el rival: ahora las almas valen más que una baja arriesgada.','No persigas fuera del carril ni rotes pronto; si el carril va mal, juega seguro cerca de tu Guardián.','Primeras compras: objetos baratos que te ayuden a farmear y a aguantar el carril.'],
@@ -1308,61 +1308,53 @@ const PHG={
     final:['Colócate detrás del frontliner y junto a tus carries: tu control defensivo decide quién sobrevive.','Si el rival se cura mucho, compra anticuración.']}
 };
 const d1=x=>x.toFixed(1).replace('.',',');
-// Puesto de almas dentro de su equipo (1 = el que más almas acaba teniendo) en las ~2.400 partidas más recientes con estos
-// filtros. La media por héroe sale muy apretada (medido el 12-12-2026: en todos los rangos va de 2,6 a 4,5; en Ascendente+
-// los carries de la guía quedan en 2,4 y las posiciones 4, 5 y 6 no se distinguen por almas en ningún rango), así que no se
-// redondea a una posición: se reparte en tercios entre los héroes. Pidiendo solo KDA + valor neto, 800 partidas = 1,5 MB.
-const SPC=new Map();
-function soulPrio(){
-  const k=filt(); if(SPC.has(k)) return SPC.get(k);
-  const p=(async()=>{
-    const base=`/v1/matches/metadata?include_player_kda=true&extra_player_columns=net_worth,hero_id,team&game_mode=normal&min_duration_s=900&limit=800&order_by=match_id&order_direction=desc&${k}`;
-    const acc={}; let mx=null, nM=0;
-    for(let i=0;i<3;i++){
-      const ms=await get(base+(mx?`&max_match_id=${mx-1}`:''));
-      if(!ms.length) break;
-      ms.forEach(m=>['Team0','Team1'].forEach(t=>{const ps=(m.players||[]).filter(p=>p.team===t).sort((a,b)=>b.net_worth-a.net_worth);
-        if(ps.length!==6) return; ps.forEach((p,j)=>{const a=acc[p.hero_id]||(acc[p.hero_id]=[0,0]);a[0]+=j+1;a[1]++})}));
-      nM+=ms.length; mx=ms.reduce((v,m)=>Math.min(v,m.match_id),Infinity);
-      if(ms.length<800) break;
-    }
-    const L=Object.entries(acc).filter(([h,[,n]])=>HMAP[h]&&n>=30).map(([h,[s,n]])=>({h:+h,avg:s/n,n})).sort((a,b)=>a.avg-b.avg);
-    const by={}; L.forEach((x,i)=>{x.rank=i+1;x.band=i<L.length/3?'alta':i>=L.length*2/3?'baja':'media';by[x.h]=x});
-    return {nM,by,total:L.length};
-  })();
-  SPC.set(k,p); p.catch(()=>SPC.delete(k));
-  return p;
+// Cada rol se mide con su propio dato, no todos por almas (un asesino con pocas almas sigue siendo un asesino). Sale de
+// hero-stats, que trae miles de partidas por héroe: con las 2.400 últimas, los puestos bailaban de una carga a otra.
+const METR={nw:{l:'almas',t:'Almas',f:r=>r.total_net_worth},kills:{l:'bajas',t:'Bajas',f:r=>r.total_kills},dmg:{l:'daño',t:'Daño a héroes',f:r=>r.total_player_damage},
+  ast:{l:'asist.',t:'Asistencias',f:r=>r.total_assists},ka:{l:'partic.',t:'Bajas en las que participa',f:r=>r.total_kills+r.total_assists},
+  taken:{l:'aguante',t:'Daño que aguanta',f:r=>r.total_player_damage_taken},hp:{l:'vida',t:'Vida máxima',f:r=>r.total_max_health}};
+const RSC=new WeakMap();
+function roleStats(rows){
+  if(!rows) return null; if(RSC.has(rows)) return RSC.get(rows);
+  const L=rows.filter(r=>HMAP[r.hero_id]&&r.matches>=100), by={}; L.forEach(r=>by[r.hero_id]={n:r.matches,v:{}});
+  Object.entries(METR).forEach(([k,{f}])=>{
+    const a=L.map(r=>({h:r.hero_id,x:f(r)/r.matches})).sort((p,q)=>q.x-p.x), mu=a.reduce((t,o)=>t+o.x,0)/a.length, sd=Math.sqrt(a.reduce((t,o)=>t+(o.x-mu)**2,0)/a.length)||1;
+    a.forEach((o,i)=>by[o.h].v[k]={k,x:o.x,rank:i+1,z:(o.x-mu)/sd});
+  });
+  const RS={by,total:L.length}; RSC.set(rows,RS); return RS;
 }
-function roleClash(id,x){
-  const R=RMAP[id]; if(!R||!x) return ''; const b=x.band, k=R.r.k;
-  if(k==='carry'&&b!=='alta') return b==='media'?'hoy se juega con menos almas de las que pide un carry':'hoy casi nunca se le da el farmeo de un carry';
-  if(k==='tempo'&&b==='baja') return 'hoy se juega sin prioridad de almas, más de apoyo que de carry';
-  if(k!=='carry'&&k!=='tempo'&&b==='alta') return 'hoy acaba con almas de carry: se juega más egoísta de lo que dice su posición';
-  return '';
+// Mejor dato del héroe en su rol. Aviso solo si queda claramente bajo la media de todos (un cuarto de desviación típica):
+// así un empate en el límite no enciende el ⚠.
+function roleFit(id,RS){
+  const x=RS&&RS.by[id], R=RMAP[id]; if(!x) return null;
+  const all=(R?R.r.m:['nw']).map(k=>x.v[k]), b=all.reduce((p,q)=>q.z>p.z?q:p);
+  return {n:x.n,all,b,nw:x.v.nw,cls:b.rank<=RS.total/3?'alta':b.z>=-0.25?'media':'',clash:R&&b.z<-0.25?`hoy queda por debajo de la media en el dato de su rol (${R.r.dt})`:''};
 }
-function roleCard(id,SP){
-  const x=SP&&SP.by[id], c=roleClash(id,x), w=WEBR[id], nw=id in NEWR, nm=HMAP[id].name;
-  const tip=nm+(x?` · prioridad de almas ${x.band} · puesto medio ${d1(x.avg)} de 6 · ${x.rank}.º de ${SP.total} · ${nf(x.n)} partidas`:' · pocas partidas con estos filtros')+(c?` · ⚠ ${c}`:'')+(nw?' · no sale en la guía original':'')+(w?` · otras guías: ${w}`:'');
-  return `<button class="rh${id===S.hero?' on':''}" data-rh="${id}" title="${esc(tip)}" aria-label="${esc(tip)}">${nw?'<span class="nw">NUEVO</span>':''}${c?'<span class="wf" aria-hidden="true">⚠</span>':''}<img src="${HMAP[id].img}" alt="" loading="lazy"><span class="nm">${esc(nm)}</span><span class="pr ${x?x.band:''}">${x?x.band:'—'}</span></button>`;
+const mval=o=>o.k==='nw'||o.x>=1000?nf(Math.round(o.x/100)*100):d1(o.x);
+function roleCard(id,RS){
+  const x=roleFit(id,RS), w=WEBR[id], nw=id in NEWR, mv=MOVR[id], nm=HMAP[id].name;
+  const tip=nm+(x?x.all.map(o=>` · ${METR[o.k].t}: ${o.rank}.º de ${RS.total} (${mval(o)} de media)`).join('')+` · ${nf(x.n)} partidas`:' · pocas partidas con estos filtros')+(x&&x.clash?` · ⚠ ${x.clash}`:'')+(nw?' · no sale en la guía original':'')+(mv?` · en la guía original: ${mv[0]}`:'')+(w?` · otras guías: ${w}`:'');
+  return `<button class="rh${id===S.hero?' on':''}" data-rh="${id}" title="${esc(tip)}" aria-label="${esc(tip)}">${nw?'<span class="nw">NUEVO</span>':''}${x&&x.clash?'<span class="wf" aria-hidden="true">⚠</span>':''}<img src="${HMAP[id].img}" alt="" loading="lazy"><span class="nm">${esc(nm)}</span><span class="pr ${x?x.cls:''}">${x?`${x.b.rank}.º ${METR[x.b.k].l}`:'—'}</span></button>`;
 }
-function roleMini(H,SP){
-  const R=RMAP[H]; if(!R) return ''; const x=SP&&SP.by[H], c=roleClash(H,x);
-  return `<div class="need" style="margin:4px 0 0"><div class="mute">Su rol</div><div style="font:700 17px/1.2 var(--f-label);margin-top:2px">${R.r.pos} · ${esc(R.r.n)}${R.g.n!==R.r.n?` <span class="mute">(${esc(R.g.n)})</span>`:''}${H in NEWR?' <span class="tagk">NUEVO</span>':''}</div>
-    <div class="sub">${x?`Prioridad de almas hoy: <b>${x.band}</b> (puesto medio ${d1(x.avg)} de 6 en su equipo)`:'Prioridad de almas: sin datos ahora mismo'}${c?` · <span class="wtxt">⚠ ${esc(c)}</span>`:''}${WEBR[H]?` · otras guías: ${esc(WEBR[H])}`:''} · <a href="#t=roles" data-go="roles">Qué hacer en cada fase →</a></div></div>`;
+function roleMini(H,RS){
+  const R=RMAP[H]; if(!R) return ''; const x=roleFit(H,RS);
+  return `<div class="need" style="margin:4px 0 0"><div class="mute">Su rol</div><div style="font:700 17px/1.2 var(--f-label);margin-top:2px">${esc(R.r.n)}${R.g.n!==R.r.n?` <span class="mute">(${esc(R.g.n)})</span>`:''}${H in NEWR?' <span class="tagk">NUEVO</span>':''}</div>
+    <div class="sub">${x?x.all.map(o=>`${METR[o.k].t}: <b>${o.rank}.º</b> de ${RS.total}`).join(' · '):'Sin datos de su rol ahora mismo'}${x&&x.clash?` · <span class="wtxt">⚠ ${esc(x.clash)}</span>`:''}${WEBR[H]?` · otras guías: ${esc(WEBR[H])}`:''} · <a href="#t=roles" data-go="roles">Qué hacer en cada fase →</a></div></div>`;
 }
 async function rolesTab(){
-  const SP=await soulPrio();
-  let h=`<div class="panel"><h2>Posiciones y roles</h2>
-    <div class="sub">La posición sale de una guía de la comunidad; los 8 héroes posteriores a ella (<span class="tagk">NUEVO</span>) los hemos colocado con guías web y datos. Bajo cada héroe, su <b>prioridad de almas hoy</b>: en qué tercio cae por su puesto medio de almas dentro de su equipo, en las ${SP.nM.toLocaleString('es-ES')} partidas más recientes con tus filtros. <span class="wf">⚠</span> = los datos no cuadran con su posición. Toca un héroe para ver qué hacer en cada fase.</div>`;
-  if(+S.badge<100) h+=`<div class="sub" style="margin-top:6px">En partidas públicas las posiciones se respetan poco y casi todos rondan el puesto 3-4 de su equipo. En Ascendente+ se ve mucho más claro.</div>`;
-  const card=id=>roleCard(id,SP);
+  const RS=roleStats(await get(`/v1/analytics/hero-stats?${filt()}`));
+  let h=`<div class="panel"><h2>Roles</h2>
+    <div class="sub" style="margin-bottom:12px">El reparto sale de una guía de la comunidad, corregida donde la mayoría de guías no coincidía. Los 8 héroes posteriores a ella, marcados con <span class="tagk">NUEVO</span>, los hemos colocado nosotros. Bajo cada héroe, su <b>puesto entre los ${RS.total} en el dato de su rol</b>: un carry se mide por almas; un asesino, por bajas o daño. <span class="wf">⚠</span> = hoy queda claramente por debajo de la media en ese dato. Toca un héroe para ver qué hacer en cada fase.</div>`;
+  if(+S.badge<100) h+=`<div class="sub" style="margin-bottom:12px">En rangos más bajos los roles se respetan menos: en Ascendente+ se ve más claro.</div>`;
+  const card=id=>roleCard(id,RS);
   ROLES.forEach(r=>{
-    h+=`<div class="rpos"><div><div class="pp">${r.pos}</div><div class="pn">${esc(r.n)}</div><div class="sub" style="margin-top:4px">${esc(r.d)}</div></div><div class="rgs">`+
+    h+=`<div class="rpos"><div><div class="pn">${esc(r.n)}</div><div class="pp">Se mide por ${r.dt}</div><div class="sub" style="margin-top:4px">${esc(r.d)}</div></div><div class="rgs">`+
       r.g.map(g=>`<div class="rg">${r.g.length>1?`<div class="gn">${esc(g.n)}</div>`:''}<div class="rhs">${g.ids.filter(id=>HMAP[id]).map(card).join('')}</div></div>`).join('')+`</div></div>`;
   });
   const miss=HEROES.filter(x=>!RMAP[x.id]);
-  if(miss.length) h+=`<div class="rpos"><div><div class="pp">Sin posición</div><div class="pn">Recién salidos</div><div class="sub" style="margin-top:4px">Salieron después de este reparto: solo su prioridad de almas.</div></div><div class="rgs"><div class="rg"><div class="rhs">${miss.map(x=>card(x.id)).join('')}</div></div></div></div>`;
-  h+=`<div class="sub" style="margin-top:10px">Las notas «otras guías» vienen de la guía de roles de <a href="https://tposegaming.com/?p=22446" target="_blank" rel="noopener">T-Pose Gaming</a> (26-10-2026), que no usa posiciones numeradas.</div></div>`;
+  if(miss.length) h+=`<div class="rpos"><div><div class="pn">Recién salidos</div><div class="pp">Sin rol todavía</div><div class="sub" style="margin-top:4px">Salieron después de este reparto: solo su puesto en almas.</div></div><div class="rgs"><div class="rg"><div class="rhs">${miss.map(x=>card(x.id)).join('')}</div></div></div></div>`;
+  const src=[['T-Pose Gaming','https://tposegaming.com/?p=22446'],['Ultimate Move','https://ultimatemove.eu/en/deadlock-roles-guide/'],['Deadlock Handbook','https://deadlockhandbook.com/heroes/synergies-and-team-comps/'],['Guides Factory','https://guides-factory.com/guides/deadlock-roles-guide'],['9th Impact','https://9thimpact.com/deadlock-characters/'],['Deadlock Recommender','https://deadlockrecommender.com/entities'],['Gamer Guides','https://gamer-guides.com/deadlock/heroes/']];
+  h+=`<div class="sub" style="margin-top:10px">Deadlock no tiene roles oficiales y las guías no siempre coinciden: donde hay desacuerdo, lo verás al tocar el héroe. Contrastado el 12-12-2026 con ${src.map(([n,u])=>`<a href="${u}" target="_blank" rel="noopener">${n}</a>`).join(', ')} y otras.</div></div>`;
   return h+`<div id="roleDet"></div>`;
 }
 async function fillRoleDet(id,scroll){
@@ -1387,8 +1379,8 @@ function zones(rows,R){
 async function roleDetail(H){
   const now=Math.floor(Date.now()/3600000)*3600, D=86400, b=+S.badge, rk=b>0?'&min_average_badge='+b:'', kdT=Math.max(S.since,now-3*D);
   const PH=['carril','media','final'], tw=p=>`&min_game_time_s=${p.a}`+(p.b?`&max_game_time_s=${p.b}`:'');
-  const [SP,DS,curve,map,kdH,kdA]=await Promise.all([
-    soulPrio().catch(()=>null),
+  const [RS,DS,curve,map,kdH,kdA]=await Promise.all([
+    get(`/v1/analytics/hero-stats?${filt()}`).then(roleStats).catch(()=>null),
     Promise.all(DUR.map(([a,z])=>get(`/v1/analytics/hero-stats?${filt()}&min_duration_s=${a}&max_duration_s=${z}`))).catch(()=>null),
     curveOf(H),
     get('/v1/assets/map').catch(()=>null),
@@ -1396,7 +1388,7 @@ async function roleDetail(H){
     // La referencia de todos los héroes pesa ~1,5-2 MB por fase: solo se pide al abrir un héroe (y la API la cachea 1 h).
     Promise.all(PH.map(k=>get(`/v1/analytics/kill-death-stats?min_unix_timestamp=${kdT}${rk}${tw(FPH[k])}`).catch(()=>null)))
   ]);
-  const R=RMAP[H], x=SP&&SP.by[H], c=roleClash(H,x), nm=HMAP[H].name;
+  const R=RMAP[H], x=roleFit(H,RS), nm=HMAP[H].name;
   // Mejor y peor tramo, encogidos hacia su media (k=200) para que un tramo con pocas partidas no gane por azar.
   let dur=null;
   if(DS){const rows=DUR.map(([,,l,mid],i)=>{const r=(DS[i]||[]).find(q=>q.hero_id===H);return {l,mid,w:r?r.wins:0,n:r?r.matches:0}});
@@ -1406,12 +1398,13 @@ async function roleDetail(H){
       if(ok.length>=2){const best=ok.reduce((a,q)=>q.sh>a.sh?q:a), worst=ok.reduce((a,q)=>q.sh<a.sh?q:a); dur={rows,best,worst,base,flat:best.sh-worst.sh<0.02}}}}
   const sb=curve&&curve.length?soulBudget(curve):null, need=dur&&!dur.flat&&sb&&!sb.est?Math.round(sb.at(dur.best.mid*60)/100)*100:null;
 
-  let h=`<div class="panel"><h2>${esc(nm)} · ${R?`${R.r.pos} ${esc(R.r.n)}${R.g.n!==R.r.n?` <span class="mute">(${esc(R.g.n)})</span>`:''}`:'sin posición'}<a class="guia" href="duo.html#heroe-id-${H}">Ficha completa en la guía →</a></h2>`;
+  let h=`<div class="panel"><h2>${esc(nm)} · ${R?`${esc(R.r.n)}${R.g.n!==R.r.n?` <span class="mute">(${esc(R.g.n)})</span>`:''}`:'sin rol todavía'}<a class="guia" href="duo.html#heroe-id-${H}">Ficha completa en la guía →</a></h2>`;
   if(R) h+=`<div class="sub">${esc(R.g.t)}</div>`;
   if(H in NEWR) h+=`<div class="sub" style="margin-top:4px"><span class="tagk">NUEVO</span> No sale en la guía original: lo hemos colocado nosotros con guías web y datos.${NEWR[H]?' '+esc(NEWR[H]):''}</div>`;
+  if(MOVR[H]) h+=`<div class="sub" style="margin-top:4px">En la guía original salía como <b>${esc(MOVR[H][0])}</b>: lo cambiamos porque ${esc(MOVR[H][1])}.</div>`;
   if(WEBR[H]) h+=`<div class="sub" style="margin-top:4px">Otras guías lo ponen como <b>${esc(WEBR[H])}</b>.</div>`;
   h+=`<div class="cols3" style="margin-top:10px">
-    <div class="need"><div class="mute">Prioridad de almas hoy</div><div class="big" style="text-transform:capitalize">${x?x.band:'—'}</div><div class="sub">${x?`Puesto medio ${d1(x.avg)} de 6 en su equipo · ${x.rank}.º de ${SP.total} héroes · ${nf(x.n)} partidas`:'Pocas partidas con estos filtros.'}</div>${c?`<div class="sub wtxt" style="margin-top:4px">⚠ ${esc(c[0].toUpperCase()+c.slice(1))}.</div>`:''}</div>
+    <div class="need"><div class="mute">El dato de su rol</div><div class="big">${x?`${x.b.rank}.º en ${METR[x.b.k].t[0].toLowerCase()+METR[x.b.k].t.slice(1)}`:'—'}</div><div class="sub">${x?[...x.all,...(x.all.some(o=>o.k==='nw')?[]:[x.nw])].map(o=>`${METR[o.k].t}: ${mval(o)} de media (${o.rank}.º de ${RS.total})`).join('<br>')+`<br>${nf(x.n)} partidas`:'Pocas partidas con estos filtros.'}</div>${x&&x.clash?`<div class="sub wtxt" style="margin-top:4px">⚠ ${esc(x.clash[0].toUpperCase()+x.clash.slice(1))}.</div>`:''}</div>
     <div class="need"><div class="mute">Cuándo gana más</div><div class="big">${dur?(dur.flat?'Parejo':'Partidas '+esc(durTxt(dur.best.l))):'—'}</div><div class="sub">${dur?(dur.flat?`Gana más o menos igual dure lo que dure la partida (${pct(dur.base)}).`:`${pct(dur.best.wr)} de victorias; en las ${esc(durTxt(dur.worst.l))}, ${pct(dur.worst.wr)}.`):'Pocas partidas para medirlo.'}</div></div>
     <div class="need"><div class="mute">Almas que necesita</div><div class="big">${need?nf(need):'—'}</div><div class="sub">${need?`Lo que suele llevar a los ${Math.round(dur.best.mid)} min, en el centro de su mejor tramo.`:dur&&dur.flat?'No depende de llegar a una cifra concreta de almas.':'Sin curva de almas con estos filtros.'}</div></div>
   </div>`;
