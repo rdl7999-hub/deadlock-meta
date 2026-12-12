@@ -68,6 +68,8 @@ nav.tabs a:hover:not([aria-current]) { color: var(--fg); background: var(--raise
   nav.tabs .grp + .grp { border-left: 0; padding-left: 0; margin-left: 0; }
   nav.tabs .gl { display: none; }
   nav.tabs a { flex: 1 1 0; text-align: center; padding: 9px 3px; font-size: 13.5px; letter-spacing: .02em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  nav.tabs a[data-s] { font-size: 0; }
+  nav.tabs a[data-s]::after { content: attr(data-s); font-size: 13.5px; }
   .brand b { font-size: 23px; }
   .pmeta { flex-basis: 100%; }
 }

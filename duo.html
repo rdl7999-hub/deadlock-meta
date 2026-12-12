@@ -215,7 +215,7 @@ textarea.nota { width: 100%; min-height: 84px; background: var(--surface); borde
     <a class="brand" href="index.html" aria-label="Deadlock Meta, inicio"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1.5 28.5 8.5v15L16 30.5 3.5 23.5v-15z" fill="var(--accent)"/><circle cx="16" cy="13" r="4.2" fill="var(--accent-ink)"/><path d="M14 15.5h4l1.2 8h-6.4z" fill="var(--accent-ink)"/></svg><span class="wm"><b>Deadlock <span>Meta</span></b><small>Builds · counters · dúos</small></span></a>
     
     <nav class="tabs" aria-label="Secciones">
-      <div class="grp"><span class="gl live">En vivo</span><a href="index.html#t=build" data-tab="build">Build del meta</a><a href="index.html#t=counter" data-tab="counter">Contra su equipo</a><a href="index.html#t=farm" data-tab="farm">Farmeo y mapa</a></div>
+      <div class="grp"><span class="gl live">En vivo</span><a href="index.html#t=build" data-tab="build" data-s="Build">Build del meta</a><a href="index.html#t=counter" data-tab="counter" data-s="Counters">Contra su equipo</a><a href="index.html#t=farm" data-tab="farm" data-s="Farmeo">Farmeo y mapa</a><a href="index.html#t=roles" data-tab="roles" data-s="Roles">Roles</a></div>
       <div class="grp"><span class="gl">Guía</span><a href="#heroes" data-v="heroes">Héroes</a><a href="#duos" data-v="duos">Dúos</a><a href="#peleas" data-v="peleas">Peleas</a><a href="#glosario" data-v="glosario">Glosario</a></div>
     </nav>
   </div>
@@ -426,7 +426,7 @@ function openHero(key) {
   S.hero = key;
   const st = h.stats || {}, tf = h.tf || {}, uno = h.uno || { busca: [], evita: [] };
   $("#sheet").innerHTML = `<button class="close" id="cerrar">Cerrar</button><div class="in">
-    <div class="hero-head">${img(h)}<div><h2 id="sheet-title">${esc(h.es)}</h2><div class="en">${h.en !== h.es ? esc(h.en) + " · " : ""}Dificultad ${h.dificultad} de 3</div><div class="livebar"><a href="index.html#t=build&h=${h.id}">Build en vivo</a><a href="index.html#t=counter&h=${h.id}">Contra su equipo</a><a href="index.html#t=farm&h=${h.id}">Farmeo y mapa</a></div>
+    <div class="hero-head">${img(h)}<div><h2 id="sheet-title">${esc(h.es)}</h2><div class="en">${h.en !== h.es ? esc(h.en) + " · " : ""}Dificultad ${h.dificultad} de 3</div><div class="livebar"><a href="index.html#t=build&h=${h.id}">Build en vivo</a><a href="index.html#t=counter&h=${h.id}">Contra su equipo</a><a href="index.html#t=farm&h=${h.id}">Farmeo y mapa</a><a href="index.html#t=roles&h=${h.id}">Su rol</a></div>
       <div class="tags"><span class="tag main">${esc(h.clase)}</span><span class="tag">${esc(h.clase2)}</span>${h.empezar ? `<span class="badge start">Para empezar</span>` : ""}</div></div></div>
     <div><p class="lead">${esc(h.resumen)}</p><p class="note-line"><b>En clasificatorias:</b> ${esc(h.ranked)}</p>
       <div class="stats" style="margin-top:12px"><div class="stat"><span class="lbl">Victorias</span><b>${pct(st.wr)}</b></div><div class="stat"><span class="lbl">Partidas medidas</span><b>${st.matches ? st.matches.toLocaleString("es-ES") : "—"}</b></div></div></div>
