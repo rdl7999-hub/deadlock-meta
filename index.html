@@ -229,11 +229,48 @@ async function get(path){
   return p;
 }
 
-const S={tab:store.get('tab','build'),hero:store.get('hero',null),foes:new Set(store.get('foes',[])),allies:new Set(store.get('allies',[])),tags:store.get('tags',{}),mode:store.get('mode','jug'),side:'foe',badge:store.get('badge','80'),since:null,fph:store.get('fph','media'),flane:store.get('flane',1),acc:store.get('acc',null),bbFast:store.get('bbfast',false)};
+const S={tab:store.get('tab','build'),hero:store.get('hero',null),foes:new Set(store.get('foes',[])),allies:new Set(store.get('allies',[])),tags:store.get('tags',{}),mode:store.get('mode','jug'),side:'foe',badge:store.get('badge','80'),since:null,from:null,until:null,fph:store.get('fph','media'),flane:store.get('flane',1),acc:store.get('acc',null),bbFast:store.get('bbfast',false)};
 let HEROES=[],HMAP={},IMAP={},PATCHES=[];
 
-function filt(){
-  let q='min_unix_timestamp='+S.since;
+// ---------- El Broker (navidad 2026): sus días fuera de los datos cuando se vaya ----------
+// La API no apunta como compra casi nada de lo que da el Broker; sí dos objetos que salen de sus regalos. Con
+// include_item_ids (filtra jugadores que lo tuvieron) solo vuelven filas de los días en que hubo Broker: esos son sus días.
+// corrupted_items=only sería la señal directa, pero da 504 (22-12-2026). Mientras siga en la tienda NO se quita nada (se juega
+// con él); cuando se va, cada consulta usa el tramo sin Broker más reciente que tenga 3+ días.
+const BROKER_MARCA=3644184391; // upgrade_six_geese_a_laying_hatched (vale igual upgrade_white_elephant_gift, 4022609210)
+let BROKER=[],BROKER_ON=false;
+async function brokerDays(){
+  const D=86400, hoy=Math.floor(Date.now()/1000/D)*D;
+  const rows=await get(`/v1/analytics/item-stats?bucket=start_time_day&include_item_ids=${BROKER_MARCA}&min_matches=1&min_unix_timestamp=${hoy-35*D}`);
+  const w=[];
+  [...new Set(rows.filter(r=>r.matches>0).map(r=>r.bucket))].sort((a,b)=>a-b)
+    .forEach(d=>{const l=w[w.length-1];if(l&&d<=l[1])l[1]=d+D;else w.push([d,d+D])});
+  // Un día de margen: la API recoge las partidas con horas de retraso y, pasada la medianoche UTC, el día nuevo sale casi vacío.
+  return [w,!!w.length&&w[w.length-1][1]>=hoy];
+}
+// Dentro de [a,b) (b=null: hasta ahora), el tramo sin días del Broker más reciente con 3+ días; si ninguno llega, el más largo.
+function limpio(a,b){
+  if(BROKER_ON||!BROKER.length) return [a,b];
+  const now=Math.floor(Date.now()/1000), fin=b||now, seg=[]; let x=a;
+  for(const [p,q] of BROKER){if(q<=x||p>=fin)continue;if(p>x)seg.push([x,p]);x=Math.max(x,q)}
+  if(x<fin) seg.push([x,b]);
+  if(!seg.length) return [a,b];
+  const len=s=>(s[1]||now)-s[0], ok=seg.filter(s=>len(s)>=3*86400);
+  return ok.length?ok[ok.length-1]:seg.reduce((m,s)=>len(s)>len(m)?s:m);
+}
+const tramo=([a,b])=>`min_unix_timestamp=${a}`+(b?`&max_unix_timestamp=${b}`:'');
+const fdU=t=>new Date(t*1000).toLocaleDateString('es-ES',{day:'numeric',month:'short',timeZone:'UTC'});
+function setSince(v){
+  S.since=v; [S.from,S.until]=limpio(v,null);
+  const el=$('#brk'); if(!el) return;
+  const last=BROKER[BROKER.length-1];
+  if(BROKER_ON) el.innerHTML=`El Broker está en la tienda desde el ${fdU(last[0])}: sus partidas cuentan mientras siga; cuando se vaya, sus días saldrán solos de los datos.`;
+  else if(S.from!==v||S.until) el.innerHTML=`Sin los días del Broker (${BROKER.map(([a,b])=>a===b-86400?fdU(a):fdU(a)+'–'+fdU(b-1)).join(', ')}): datos del ${fdU(S.from)} ${S.until?'al '+fdU(S.until-1):'hasta hoy'}.`;
+  else el.innerHTML='';
+}
+
+function filt(a=S.from){
+  let q=tramo([a,S.until]);
   if(+S.badge>0) q+='&min_average_badge='+S.badge;
   return q;
 }
@@ -245,9 +282,14 @@ function filt(){
 // misma para todos los héroes: la caché de 1 h de la API la sirve al momento. Compras en tramos de 5 min.
 const WPH={todo:'',carril:'&max_bought_at_s=600',media:'&min_bought_at_s=600&max_bought_at_s=1500',final:'&min_bought_at_s=1500'};
 const WC=new Map();
+// Sin caché, la API no termina el WPA de 3 semanas (504 a los 20 s, y guarda el 504): si falla, las 2 últimas semanas del tramo,
+// que responden en ~10 s (el WPA ya pesa menos lo antiguo). Sin los días del Broker la URL es nueva: se va directo a las 2 semanas.
 function wpa(ph){
   const k=filt()+WPH[ph];
-  if(!WC.has(k)){const p=get(`/v1/analytics/item-wpa-stats?bucket=hero&${k}`).then(rows=>{const by={};rows.forEach(r=>{(by[r.bucket]||(by[r.bucket]={}))[r.item_id]=r});return by});
+  if(!WC.has(k)){
+    const fin=S.until||Math.floor(Date.now()/86400000)*86400, c=Math.max(S.from,fin-14*86400);
+    const q=a=>get(`/v1/analytics/item-wpa-stats?bucket=hero&${filt(a)}${WPH[ph]}`).then(rows=>{const by={};rows.forEach(r=>{(by[r.bucket]||(by[r.bucket]={}))[r.item_id]=r});if(a!==S.from)by.corto=a;return by});
+    const p=S.until&&c>S.from?q(c):q(S.from).catch(e=>c>S.from?q(c):Promise.reject(e));
     WC.set(k,p);p.catch(()=>WC.delete(k))}
   return WC.get(k);
 }
@@ -260,7 +302,8 @@ async function init(){
   $('#badge').value=S.badge;
   document.querySelectorAll('nav.tabs a[data-tab]').forEach(b=>b.onclick=e=>{e.preventDefault();S.tab=b.dataset.tab;store.set('tab',S.tab);draw()});
   $('#badge').onchange=e=>{S.badge=e.target.value;store.set('badge',S.badge);run()};
-  $('#since').onchange=e=>{S.since=+e.target.value;run()};
+  $('#since').onchange=e=>{setSince(+e.target.value);run()};
+  const brk=brokerDays().catch(()=>null);
   try{
     let [heroes,items,patches]=await Promise.all([
       get('/v1/assets/heroes?language=english&only_active=true'),
@@ -280,6 +323,8 @@ async function init(){
   if(S.hero&&!HMAP[S.hero]) S.hero=null;
   [...S.foes].forEach(f=>{if(!HMAP[f])S.foes.delete(f)});
   [...S.allies].forEach(f=>{if(!HMAP[f])S.allies.delete(f)});
+  const bk=await Promise.race([brk,new Promise(z=>setTimeout(()=>z(null),10000))]);
+  if(bk) [BROKER,BROKER_ON]=bk;
   buildSince();
   draw();
 }
@@ -304,11 +349,11 @@ function buildSince(){
   const okMajor=major&&ts(major)<=now-3*day&&ts(major)>=now-21*day;
   if((!recent||recent>now-3*day)&&!okMajor) opts.unshift(opts.splice(opts.findIndex(o=>o[1]==='hace 7 días'),1)[0]);
   $('#since').innerHTML=opts.map(([v,t])=>`<option value="${v}">${esc(t)}</option>`).join('');
-  S.since=opts[0][0];
   const p=major||any;
   $('#patch').innerHTML=p?`Último parche de juego: <a href="${esc(p.link)}" target="_blank" rel="noopener">${esc(clean(p.title))}</a> · ${fd(ts(p))}${/minor/i.test(p.title)?' <span class="mute">(Valve lo titula «Minor», pero es grande)</span>':''}. Todo lo de abajo se calcula solo con partidas posteriores.`:'No pude leer la lista de parches: uso los últimos 7 días.';
   if(any&&major&&ts(any)>ts(major)) $('#patch').innerHTML+=` <span class="mute">Después hubo un parche menor (${fd(ts(any))}).</span>`;
-  $('#patch').innerHTML+=` Lo que dejó de funcionar sale en «Qué ha cambiado».`;
+  $('#patch').innerHTML+=` Lo que dejó de funcionar sale en «Qué ha cambiado». <span class="mute" id="brk"></span>`;
+  setSince(opts[0][0]);
 }
 
 function drawHeroes(){
@@ -429,7 +474,8 @@ function itemCard(it,right,extra=''){
 async function buildTab(){
   const H=S.hero, f=filt();
   const D=86400, now=Math.floor(Date.now()/3600000)*3600, rk=+S.badge>0?'&min_average_badge='+S.badge:'';
-  const wNow=`min_unix_timestamp=${now-7*D}${rk}`, wOld=`min_unix_timestamp=${now-28*D}&max_unix_timestamp=${now-7*D}${rk}`;
+  const fin=S.until||now, cN=limpio(fin-7*D,S.until), cO=limpio(fin-28*D,cN[0]);
+  const wNow=tramo(cN)+rk, wOld=tramo(cO)+rk;
   const [hs,its,bs,trend,abil,KP,WP]=await Promise.all([
     get(`/v1/analytics/hero-stats?${f}`),
     get(`/v1/analytics/item-stats?hero_id=${H}&${f}`),
@@ -527,7 +573,8 @@ function rewardSection(H,WP,its,N){
     const bad=L.filter(x=>x.r.grade==='clearly_worse').sort((a,b)=>a.r.wpa-b.r.wpa).slice(0,2);
     return `<div>${head}`+(buy.length?'<div class="items" style="grid-template-columns:1fr">'+buy.map(card).join('')+'</div>':'<div class="sub">Nada destaca con claridad todavía.</div>')+
       (bad.length?`<div class="sub neg" style="margin:10px 0 6px"><b>En esta fase, no</b></div><div class="items" style="grid-template-columns:1fr">${bad.map(card).join('')}</div>`:'')+'</div>'});
-  return `<div class="sub" style="margin-bottom:8px">Puntos de victoria que suma cada objeto frente a otras compras hechas <b>en la misma situación</b>: mismo minuto, misma ventaja de almas y de torres. Al revés que el % en bruto, no premia lo que compra quien ya va ganando, y las partidas más recientes pesan más. «Seguro» = todo el margen de error cae de ese lado.</div><div class="cols3">${cols.join('')}</div>`+
+  const wc=WP.find(w=>w&&w.corto);
+  return `<div class="sub" style="margin-bottom:8px">${wc?`<span class="mute">Con las partidas desde el ${fdU(wc.corto)}: la API no da a tiempo las de todo el tramo.</span> `:''}Puntos de victoria que suma cada objeto frente a otras compras hechas <b>en la misma situación</b>: mismo minuto, misma ventaja de almas y de torres. Al revés que el % en bruto, no premia lo que compra quien ya va ganando, y las partidas más recientes pesan más. «Seguro» = todo el margen de error cae de ese lado.</div><div class="cols3">${cols.join('')}</div>`+
     `<div class="sub" style="margin-top:8px">¿Compensa jugar agresivo para tirar el primer guardián? Lo mido con partidas de ahora en <a href="#t=farm" data-go="farm">Farmeo y mapa</a>.</div>`;
 }
 
@@ -1248,7 +1295,7 @@ const med=v=>{if(!v.length)return 0;const a=[...v].sort((x,y)=>x-y);return a[a.l
 async function guardSection(){
   const rk=+S.badge>0?'&min_average_badge='+S.badge:'', D=86400;
   const M=(a,b)=>get(`/v1/matches/metadata?include_info=true&include_objectives=true&game_mode=normal&min_duration_s=900&limit=800&order_by=match_id&order_direction=desc&min_unix_timestamp=${a}${b?'&max_unix_timestamp='+b:''}${rk}`);
-  const [A,B]=await Promise.all([M(S.since).then(guardStats),M(S.since-10*D,S.since).then(guardStats).catch(()=>null)]);
+  const [A,B]=await Promise.all([M(S.from,S.until).then(guardStats),M(...limpio(S.since-10*D,S.since)).then(guardStats).catch(()=>null)]);
   if(A.n<100) return `<div class="sub">Aún hay pocas partidas con estos filtros (${A.n}) para medirlo. Baja el rango o amplía las fechas.</div>`;
   const r=([w,n])=>n?w/n:null, P=x=>x==null?'—':pct(x), old=B&&B.n>=100;
   const was=(x,y)=>old&&y!=null?`antes ${P(y)} · `:'';
@@ -1381,16 +1428,16 @@ function zones(rows,R){
   const t=z[0]+z[1]+z[2]; return t>=30?{p:z.map(v=>v/t),t}:null;
 }
 async function roleDetail(H){
-  const now=Math.floor(Date.now()/3600000)*3600, D=86400, b=+S.badge, rk=b>0?'&min_average_badge='+b:'', kdT=Math.max(S.since,now-3*D);
+  const now=Math.floor(Date.now()/3600000)*3600, D=86400, b=+S.badge, rk=b>0?'&min_average_badge='+b:'', kd0=Math.max(S.from,(S.until||now)-3*D), kdT=tramo([kd0,S.until]);
   const PH=['carril','media','final'], tw=p=>`&min_game_time_s=${p.a}`+(p.b?`&max_game_time_s=${p.b}`:'');
   const [RS,DS,curve,map,kdH,kdA]=await Promise.all([
     get(`/v1/analytics/hero-stats?${filt()}`).then(roleStats).catch(()=>null),
     Promise.all(DUR.map(([a,z])=>get(`/v1/analytics/hero-stats?${filt()}&min_duration_s=${a}&max_duration_s=${z}`))).catch(()=>null),
     curveOf(H),
     get('/v1/assets/map').catch(()=>null),
-    Promise.all(PH.map(k=>get(`/v1/analytics/kill-death-stats?hero_ids=${H}&min_unix_timestamp=${kdT}${rk}${tw(FPH[k])}`).catch(()=>null))),
+    Promise.all(PH.map(k=>get(`/v1/analytics/kill-death-stats?hero_ids=${H}&${kdT}${rk}${tw(FPH[k])}`).catch(()=>null))),
     // La referencia de todos los héroes pesa ~1,5-2 MB por fase: solo se pide al abrir un héroe (y la API la cachea 1 h).
-    Promise.all(PH.map(k=>get(`/v1/analytics/kill-death-stats?min_unix_timestamp=${kdT}${rk}${tw(FPH[k])}`).catch(()=>null)))
+    Promise.all(PH.map(k=>get(`/v1/analytics/kill-death-stats?${kdT}${rk}${tw(FPH[k])}`).catch(()=>null)))
   ]);
   const R=RMAP[H], x=roleFit(H,RS), nm=HMAP[H].name;
   // Mejor y peor tramo, encogidos hacia su media (k=200) para que un tramo con pocas partidas no gane por azar.
@@ -1420,22 +1467,22 @@ async function roleDetail(H){
       dz=`<div class="sub" style="margin-top:8px"><b>Dónde muere:</b> ${Math.round(zH.p[0]*100)}% en su mitad · ${Math.round(zH.p[1]*100)}% en la franja central ·${Math.round(zH.p[2]*100)}% en la mitad rival${zA?` (media de todos: ${Math.round(zA.p[2]*100)}%)`:''}.${zA&&Math.abs(dd)>=0.06?(dd>0?' <span class="wtxt">Se adelanta más que la media.</span>':' Muere más cerca de casa que la media.'):''}</div>`}
     else dz=`<div class="sub" style="margin-top:8px">Pocas muertes registradas en esta fase para decir dónde cae.</div>`;
     return `<div class="need"><div class="mute">${FPH[k].n} · ${FPH[k].sub}</div>${G?`<ul class="tips">${G[k].map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}${dz}</div>`}).join('')+`</div>`;
-  h+=`<div class="sub" style="margin-top:8px">Muertes de los últimos ${Math.round((now-kdT)/D)} días con tu rango; «su mitad» es el lado de su base; la franja central, el medio del mapa, donde chocan las oleadas. Victorias por duración y almas: partidas desde la fecha elegida arriba.</div>`;
+  h+=`<div class="sub" style="margin-top:8px">Muertes de los últimos ${Math.round(((S.until||now)-kd0)/D)} días con tu rango; «su mitad» es el lado de su base; la franja central, el medio del mapa, donde chocan las oleadas. Victorias por duración y almas: partidas desde la fecha elegida arriba.</div>`;
   return h+'</div>';
 }
 
 async function farmTab(){
   const H=S.hero, now=Math.floor(Date.now()/3600000)*3600, D=86400, ph=FPH[S.fph]||FPH.media;
   const b=+S.badge, eb=b<100?100:b<110?110:null, rk=b>0?'&min_average_badge='+b:'';
-  const tw=`&min_game_time_s=${ph.a}`+(ph.b?`&max_game_time_s=${ph.b}`:''), kdT=Math.max(S.since,now-3*D), acc=S.acc, aT=S.since;
+  const tw=`&min_game_time_s=${ph.a}`+(ph.b?`&max_game_time_s=${ph.b}`:''), kd0=Math.max(S.from,(S.until||now)-3*D), kdT=tramo([kd0,S.until]), acc=S.acc, aT=tramo([S.from,S.until]);
   const C='/v1/analytics/player-performance-curve?resolution=0&hero_ids='+H;
   const [cR,cE,map,kd,me,GS]=await Promise.all([
     get(`${C}&${filt()}`),
-    eb?get(`${C}&min_unix_timestamp=${S.since}&min_average_badge=${eb}`).catch(()=>null):null,
+    eb?get(`${C}&${aT}&min_average_badge=${eb}`).catch(()=>null):null,
     get('/v1/assets/map').catch(()=>null),
-    get(`/v1/analytics/kill-death-stats?hero_ids=${H}&min_unix_timestamp=${kdT}${rk}${tw}`).catch(()=>null),
-    acc?Promise.all([get(`${C}&account_ids=${acc.id}&min_unix_timestamp=${aT}`),get(`/v1/players/hero-stats?account_ids=${acc.id}&min_unix_timestamp=${aT}`),
-      get(`/v1/analytics/kill-death-stats?hero_ids=${H}&account_ids=${acc.id}&min_unix_timestamp=${aT}${tw}`).catch(()=>null)]).catch(()=>null):null,
+    get(`/v1/analytics/kill-death-stats?hero_ids=${H}&${kdT}${rk}${tw}`).catch(()=>null),
+    acc?Promise.all([get(`${C}&account_ids=${acc.id}&${aT}`),get(`/v1/players/hero-stats?account_ids=${acc.id}&${aT}`),
+      get(`/v1/analytics/kill-death-stats?hero_ids=${H}&account_ids=${acc.id}&${aT}${tw}`).catch(()=>null)]).catch(()=>null):null,
     guardSection().catch(()=>'<div class="sub">No pude leer las partidas ahora mismo.</div>')
   ]);
   const mine=me&&(me[1]||[]).find(x=>x.hero_id===H), myN=mine?mine.matches_played:0;
@@ -1445,7 +1492,7 @@ async function farmTab(){
   h+=`<h3>Ritmo de almas</h3>`+ritmo(ser);
   h+=`<div class="row" style="margin:18px 0 0">`+Object.entries(FPH).map(([k,p])=>`<button class="tb${(S.fph||'media')===k?' on':''}" data-fph="${k}">${p.n} · ${p.sub}</button>`).join('')+`</div>`;
   h+=`<h3>De dónde salen las almas · ${ph.n.toLowerCase()}</h3>`+fuentes(ser,ph);
-  h+=`<h3>Mapa de peligro y ruta de campamentos · ${ph.n.toLowerCase()}</h3>`+mapa(H,map,kd,me&&me[2],ph,Math.round((now-kdT)/D));
+  h+=`<h3>Mapa de peligro y ruta de campamentos · ${ph.n.toLowerCase()}</h3>`+mapa(H,map,kd,me&&me[2],ph,Math.round(((S.until||now)-kd0)/D));
   if(acc) h+=`<div class="sub" style="margin-top:10px">Todo sale de partidas desde la fecha elegida arriba, las tuyas y las del resto: así no se mezclan partidas de antes del parche.</div>`;
   return h+'</div>';
 }
